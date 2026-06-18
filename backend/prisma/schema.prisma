@@ -1,0 +1,187 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Tenant {
+  id        String   @id @default(uuid())
+  name      String
+  document  String?  // CNPJ or CPF
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users        User[]
+  products     Product[]
+  orders       Order[]
+  transactions Transaction[]
+  categories   TransactionCategory[]
+}
+
+enum Role {
+  OWNER
+  MANAGER
+  WAITER
+  DELIVERY
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  name      String
+  role      Role     @default(WAITER)
+  
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+
+  ordersHandled Order[] @relation("OrderAttendant")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Product {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  price       Float
+  isActive    Boolean  @default(true)
+  
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+
+  orderItems  OrderItem[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+enum OrderStatus {
+  PENDING
+  PREPARING
+  READY
+  DISPATCHED
+  DELIVERED
+  CANCELED
+}
+
+enum OrderOrigin {
+  SALON
+  DELIVERY_IFOOD
+  DELIVERY_APP
+  DELIVERY_WHATSAPP
+  TAKEAWAY
+  QR_CODE
+}
+
+enum PaymentMethod {
+  PIX
+  CREDIT_CARD
+  DEBIT_CARD
+  CASH
+  ONLINE_PAID
+}
+
+model Order {
+  id            String         @id @default(uuid())
+  orderNumber   Int            @default(autoincrement())
+  status        OrderStatus    @default(PENDING)
+  origin        OrderOrigin    @default(SALON)
+  
+  customerName  String?
+  address       String?
+  paymentMethod PaymentMethod?
+  notes         String?
+  
+  subtotal      Float          @default(0)
+  deliveryFee   Float          @default(0)
+  discount      Float          @default(0)
+  total         Float
+  
+  tableNumber   String?
+
+  attendantId   String?
+  attendant     User?          @relation("OrderAttendant", fields: [attendantId], references: [id])
+
+  tenantId      String
+  tenant        Tenant         @relation(fields: [tenantId], references: [id])
+  
+  items         OrderItem[]
+
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model OrderItem {
+  id        String   @id @default(uuid())
+  quantity  Int
+  price     Float
+  notes     String?
+  
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id])
+  
+  productId String
+  product   Product  @relation(fields: [productId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+}
+
+enum TransactionStatus {
+  PENDING
+  PAID
+}
+
+enum CategoryGroup {
+  REVENUE
+  DEDUCTION
+  COGS
+  FIXED_EXPENSE
+  VARIABLE_EXPENSE
+}
+
+model TransactionCategory {
+  id        String   @id @default(uuid())
+  name      String
+  group     CategoryGroup
+  
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+
+  transactions Transaction[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Transaction {
+  id          String            @id @default(uuid())
+  description String
+  type        TransactionType
+  amount      Float
+  date        DateTime          @default(now())
+  status      TransactionStatus @default(PENDING)
+  paymentMethod PaymentMethod?
+  
+  categoryId  String
+  category    TransactionCategory @relation(fields: [categoryId], references: [id])
+  
+  orderId     String?           @unique
+  order       Order?            @relation(fields: [orderId], references: [id])
+
+  tenantId    String
+  tenant      Tenant            @relation(fields: [tenantId], references: [id])
+
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+}

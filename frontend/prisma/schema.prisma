@@ -1,0 +1,153 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ─── SUPER ADMIN (Dono da Plataforma) ─────────────────
+model SuperAdmin {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  name      String
+  createdAt DateTime @default(now())
+}
+
+// ─── TENANT (Cada Restaurante/Empresa) ─────────────────
+model Tenant {
+  id          String    @id @default(uuid())
+  name        String    // Nome do estabelecimento
+  ownerName   String    // Nome do responsável
+  email       String    @unique
+  password    String    // Senha de acesso do gestor
+  phone       String?
+  status      String    @default("ACTIVE") // ACTIVE, SUSPENDED, INACTIVE
+  plan        String    @default("BASIC")
+  slug                String?   @unique
+  customerLinkEnabled Boolean   @default(true)
+  whatsappStatus      String    @default("DISCONNECTED") // DISCONNECTED, CONNECTING, CONNECTED, QR_READY
+  whatsappNumber      String?
+  whatsappQrCode      String?
+  createdAt   DateTime  @default(now())
+  lastLoginAt DateTime?
+  // Relacionamentos
+  users         User[]
+  products      Product[]
+  orders        Order[]
+  settings      Settings[]
+  neighborhoods Neighborhood[]
+  schedule      DailySchedule[]
+}
+
+// ─── USER (Funcionários de cada Tenant) ────────────────
+model User {
+  id       String @id @default(uuid())
+  email    String @unique
+  password String
+  name     String
+  role     String   // MANAGER, WAITER, KITCHEN, CASHIER
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// ─── PRODUCT ───────────────────────────────────────────
+model Product {
+  id          String  @id @default(uuid())
+  name        String
+  description String
+  price       Float
+  category    String
+  image       String?
+  active      Boolean @default(true)
+  tenantId    String
+  tenant      Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// ─── ORDER ─────────────────────────────────────────────
+model Order {
+  id            String      @id @default(uuid())
+  orderNumber   Int
+  status        String
+  origin        String
+  customerName  String?
+  phone         String?
+  address       String?
+  paymentMethod String?
+  subtotal      Float
+  deliveryFee   Float
+  discount      Float
+  total         Float
+  attendantName String?
+  notes         String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  items         OrderItem[]
+  tenantId      String
+  tenant        Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// ─── ORDER ITEM ────────────────────────────────────────
+model OrderItem {
+  id       String @id @default(uuid())
+  orderId  String
+  order    Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  name     String
+  quantity Int
+  price    Float
+}
+
+// ─── SETTINGS ──────────────────────────────────────────
+model Settings {
+  id                 String  @id @default(uuid())
+  tenantId           String  @unique
+  tenant             Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  storeName          String  @default("")
+  storeLogo          String?
+  storeBanner        String?
+  storeAddress       String  @default("")
+  storePhone         String  @default("")
+  pixKey             String  @default("")
+  bankName           String  @default("")
+  bankAgency         String  @default("")
+  bankAccount        String  @default("")
+  defaultDeliveryFee Float   @default(0)
+  autoAcceptOrders   Boolean @default(false)
+  printAutomatically Boolean @default(false)
+  activePrinter      String  @default("")
+  manualOverride     Boolean @default(false)
+  manualStatus       String  @default("OPEN")
+}
+
+// ─── NEIGHBORHOOD ──────────────────────────────────────
+model Neighborhood {
+  id       String @id @default(uuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name     String
+  fee      Float
+}
+
+// ─── DAILY SCHEDULE ────────────────────────────────────
+model DailySchedule {
+  id        String  @id @default(uuid())
+  tenantId  String
+  tenant    Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  dayOfWeek Int
+  isOpen    Boolean @default(false)
+  openTime  String
+  closeTime String
+}
+
+// ─── SYSTEM ALERTS (Global Notifications) ──────────────
+model SystemAlert {
+  id        String    @id @default(uuid())
+  title     String
+  message   String
+  type      String    @default("INFO") // INFO, WARNING, MAINTENANCE
+  active    Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  expiresAt DateTime?
+}
