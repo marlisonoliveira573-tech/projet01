@@ -1,50 +1,71 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
-  LayoutDashboard, ShoppingBag, PieChart, Users, Settings,
-  ChevronLeft, ChevronRight, Bell, Search, Sun, Moon, LogOut, Utensils,
-  ChefHat, Store, Package, X, MessageCircle, MonitorSmartphone, Menu
+  MessageCircle, Loader2, ArrowRight, MousePointerClick, Zap, CreditCard, Clock, Globe, ArrowUpRight, TrendingUp, Warehouse, Bike,
+  ChevronLeft, Ticket, LayoutGrid, Utensils, Tag, ShoppingBag, Store, Package, LayoutDashboard, PieChart, Users, Settings, ChevronRight, LogOut, Menu, Search, X, Bell, MapPin, CheckCircle2, Check, CheckCircle, Smartphone, HelpCircle, Megaphone, Briefcase, IdCard, AlertCircle
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { HelmetIcon } from "@/components/ui/HelmetIcon";
 import { useSession } from "@/contexts/SessionContext";
 import { useSettings } from "@/contexts/SettingsContext";
-import { useTheme } from "next-themes";
-import { useEffect } from "react";
 import { getSystemAlerts } from "@/app/actions";
+import { useUnsaved } from "@/contexts/UnsavedContext";
 
 // Sub-Views (importadas lazy)
 import DashboardView from "./manager/DashboardView";
 import OrdersView from "./manager/OrdersView";
 import FinanceView from "./manager/FinanceView";
 import ProductsView from "./manager/ProductsView";
+import CategoriesView from "./manager/CategoriesView";
+import DeliveryView from "./manager/DeliveryView";
 import SalonView from "./manager/SalonView";
+import TablesView from "./manager/TablesView";
 import SettingsView from "./manager/SettingsView";
+import StockView from "./manager/StockView";
 import ChatsView from "./manager/ChatsView";
+import CouriersView from "./manager/CouriersView";
+import CouponsView from "./manager/CouponsView";
+import CampaignsView from "./manager/CampaignsView";
+import CRMView from "./manager/CRMView";
+import OrderDetailsView from "./manager/OrderDetailsView";
+import EmployeesView from "./manager/EmployeesView";
 
-type ManagerPage = 'MY_ORDERS' | 'SALON' | 'PRODUCTS' | 'FINANCE' | 'DASHBOARD' | 'CRM' | 'SETTINGS' | 'CHATS';
+type ManagerPage = 'MY_ORDERS' | 'DELIVERY' | 'TABLES' | 'SALON' | 'PRODUCTS' | 'CATEGORIES' | 'FINANCE' | 'DASHBOARD' | 'CRM' | 'SETTINGS' | 'CHATS' | 'STOCK' | 'COURIERS' | 'COUPONS' | 'CAMPAIGNS' | 'ORDER_DETAILS' | 'EMPLOYEES';
 
-const navItems: { icon: any; label: string; page: ManagerPage }[] = [
-  { icon: ShoppingBag, label: "Meus Pedidos", page: "MY_ORDERS" },
-  { icon: Store, label: "Salão & Mesas", page: "SALON" },
-  { icon: Package, label: "Produtos", page: "PRODUCTS" },
-  { icon: MessageCircle, label: "Central WhatsApp", page: "CHATS" },
-  { icon: LayoutDashboard, label: "Dashboard", page: "DASHBOARD" },
-  { icon: PieChart, label: "Financeiro", page: "FINANCE" },
-  { icon: Settings, label: "Configurações", page: "SETTINGS" },
+const navItems: { icon: any; label: string; page: ManagerPage; permission: string }[] = [
+  { icon: ShoppingBag, label: "Meus Pedidos", page: "MY_ORDERS", permission: 'VIEW_ORDERS' },
+  { icon: Bike, label: "Meu Delivery", page: "DELIVERY", permission: 'VIEW_DELIVERY' },
+  { icon: Store, label: "Balcão", page: "SALON", permission: 'VIEW_SALON' },
+  { icon: Utensils, label: "Mesas", page: "TABLES", permission: 'VIEW_TABLES' },
+  { icon: Package, label: "Produtos", page: "PRODUCTS", permission: 'VIEW_PRODUCTS' },
+  { icon: HelmetIcon, label: "Entregadores", page: "COURIERS", permission: 'VIEW_COURIERS' },
+  { icon: Users, label: "Clientes", page: "CRM", permission: 'VIEW_CUSTOMERS' },
+  { icon: Ticket, label: "Cupons", page: "COUPONS", permission: 'VIEW_COUPONS' },
+  { icon: Megaphone, label: "Campanhas", page: "CAMPAIGNS", permission: 'VIEW_CAMPAIGNS' },
+  { icon: Tag, label: "Categorias", page: "CATEGORIES", permission: 'VIEW_CATEGORIES' },
+  { icon: LayoutDashboard, label: "Dashboard", page: "DASHBOARD", permission: 'VIEW_DASHBOARD' },
+  { icon: PieChart, label: "Financeiro", page: "FINANCE", permission: 'VIEW_FINANCE' },
+  { icon: Warehouse, label: "Estoque", page: "STOCK", permission: 'VIEW_STOCK' },
+  { icon: IdCard, label: "Colaboradores", page: "EMPLOYEES", permission: 'VIEW_EMPLOYEES' },
+  { icon: MessageCircle, label: "Central WhatsApp", page: "CHATS", permission: 'VIEW_CHATS' },
+  { icon: Settings, label: "Configurações", page: "SETTINGS", permission: 'VIEW_SETTINGS' },
 ];
 
 export default function ManagerShell() {
   const { user, logout, switchView } = useSession();
   const { settings } = useSettings();
-  const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   const [activePage, setActivePage] = useState<ManagerPage>('MY_ORDERS');
+  const { hasUnsavedChanges, setHasUnsavedChanges, saveChangesFn } = useUnsaved();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [alerts, setAlerts] = useState<any[]>([]);
   const [globalSearch, setGlobalSearch] = useState("");
+  const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [activeTableNumber, setActiveTableNumber] = useState<string | null>(null);
+  const [pendingNavigation, setPendingNavigation] = useState<{page: ManagerPage, params?: any} | null>(null);
 
   useEffect(() => { 
     setMounted(true); 
@@ -67,24 +88,55 @@ export default function ManagerShell() {
     setAlerts(alerts.filter(a => a.id !== id));
   };
 
+  const handleNavigate = (page: ManagerPage, params?: any) => {
+    if (activePage === page && !params) {
+      setMobileMenuOpen(false);
+      return;
+    }
+    if (hasUnsavedChanges) {
+      setPendingNavigation({ page, params });
+      return;
+    }
+    
+    executeNavigation(page, params);
+  };
+
+  const executeNavigation = (page: ManagerPage, params?: any) => {
+    setActivePage(page);
+    setMobileMenuOpen(false);
+    
+    if (page === 'CHATS' && params?.chatId) {
+      setActiveChatId(params.chatId);
+    } else {
+      setActiveChatId(null);
+    }
+
+    if ((page === 'SALON' || page === 'ORDER_DETAILS') && params?.tableNumber) {
+      setActiveTableNumber(params.tableNumber);
+    } else {
+      setActiveTableNumber(null);
+    }
+  };
+
   const renderPage = () => {
     switch (activePage) {
-      case 'MY_ORDERS': return <OrdersView navigateTo={setActivePage} />;
-      case 'SALON': return <SalonView navigateTo={setActivePage} globalSearch={globalSearch} />;
+      case 'MY_ORDERS': return <OrdersView navigateTo={handleNavigate} globalSearch={globalSearch} />;
+      case 'DELIVERY': return <DeliveryView navigateTo={handleNavigate} globalSearch={globalSearch} />;
+      case 'TABLES': return <TablesView navigateTo={handleNavigate} />;
+      case 'SALON': return <SalonView navigateTo={handleNavigate} globalSearch={globalSearch} initialTableNumber={activeTableNumber} />;
+      case 'ORDER_DETAILS': return <OrderDetailsView navigateTo={handleNavigate} tableNumber={activeTableNumber} />;
       case 'PRODUCTS': return <ProductsView />;
+      case 'CATEGORIES': return <CategoriesView />;
       case 'DASHBOARD': return <DashboardView />;
       case 'FINANCE': return <FinanceView />;
-      case 'CHATS': return <ChatsView navigateTo={setActivePage} />;
-      case 'CRM': return (
-        <div className="flex items-center justify-center h-full text-muted-foreground">
-          <div className="text-center">
-            <Users size={48} className="mx-auto mb-4 opacity-30" />
-            <h3 className="font-bold text-lg">Módulo CRM</h3>
-            <p className="text-sm">Em desenvolvimento</p>
-          </div>
-        </div>
-      );
+      case 'CHATS': return <ChatsView navigateTo={handleNavigate} initialChatId={activeChatId} />;
+      case 'CRM': return <CRMView navigateTo={handleNavigate} />;
       case 'SETTINGS': return <SettingsView />;
+      case 'STOCK': return <StockView />;
+      case 'COURIERS': return <CouriersView tenantId={user?.tenantId || ""} />;
+      case 'COUPONS': return <CouponsView />;
+      case 'CAMPAIGNS': return <CampaignsView tenantId={user?.tenantId || ""} />;
+      case 'EMPLOYEES': return <EmployeesView />;
     }
   };
 
@@ -95,9 +147,9 @@ export default function ManagerShell() {
         initial={{ width: 280 }}
         animate={{ width: collapsed ? 80 : 280 }}
         transition={{ duration: 0.3, type: "spring", bounce: 0 }}
-        className="h-full z-20 hidden md:flex flex-col bg-card border-r border-border/40 shrink-0"
+        className="h-full z-20 hidden md:flex flex-col bg-card border-r border-border/50 shrink-0"
       >
-        <div className="p-6 flex items-center justify-between h-20 border-b border-border/50">
+        <div className="px-6 flex items-center justify-between h-[72px] shrink-0 border-b border-border/50">
           {!collapsed && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="font-bold text-2xl tracking-tighter text-blue-600">
               Gestor<span className="text-muted-foreground">Jet</span>
@@ -108,14 +160,14 @@ export default function ManagerShell() {
           </button>
         </div>
 
-        <nav className="flex-1 py-6 flex flex-col gap-1 px-3">
-          {navItems.map((item) => (
+        <nav className="flex-1 py-6 flex flex-col gap-1 px-3 overflow-y-auto scrollbar-hide">
+          {navItems.filter(item => user?.role === 'MANAGER' || user?.role === 'SUPER_ADMIN' || !user?.permissions || user.permissions.includes(item.permission)).map((item) => (
             <motion.button
               key={item.page}
-              onClick={() => setActivePage(item.page)}
+              onClick={() => handleNavigate(item.page)}
               whileTap={{ scale: 0.98 }}
               className={cn(
-                "flex items-center gap-3 px-3 py-3 rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04] transition-colors relative overflow-hidden w-full text-left group",
+                "flex items-center gap-3 px-3 py-3 rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04] transition-colors relative overflow-hidden w-full text-left group shrink-0",
                 activePage === item.page && "bg-white/[0.06] text-zinc-100 font-medium shadow-sm"
               )}
             >
@@ -136,10 +188,10 @@ export default function ManagerShell() {
         <div className="p-3 border-t border-border/50 shrink-0">
           <button
             onClick={logout}
-            className={cn("flex items-center gap-4 px-3 py-3 rounded-xl text-rose-500 hover:bg-rose-500/10 transition-all w-full", collapsed && "justify-center")}
+            className={cn("flex items-center gap-4 px-3 py-3 rounded-xl text-muted-foreground hover:text-foreground hover:bg-zinc-500/10 transition-all w-full", collapsed && "justify-center")}
           >
             <LogOut size={22} />
-            {!collapsed && <span className="text-sm font-medium">Sair da Gestão</span>}
+            {!collapsed && <span className="text-sm font-medium">Sair</span>}
           </button>
         </div>
       </motion.aside>
@@ -148,7 +200,7 @@ export default function ManagerShell() {
       <div className="flex-1 flex flex-col overflow-hidden relative bg-background">
         
         {/* Topbar */}
-        <header className="h-16 px-4 md:px-6 flex items-center justify-between bg-card/80 backdrop-blur-md border-b border-border/40 z-10 sticky top-0 shrink-0">
+        <header className="h-[72px] px-4 md:px-6 flex items-center justify-between bg-card/80 backdrop-blur-md border-b border-border/50 z-10 sticky top-0 shrink-0">
           <div className="flex items-center gap-2 md:gap-4 w-1/2 md:w-1/3">
             <button 
               onClick={() => setMobileMenuOpen(true)}
@@ -156,16 +208,18 @@ export default function ManagerShell() {
             >
               <Menu size={24} />
             </button>
-            <div className="relative w-full max-w-md group hidden sm:block">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground size-4 group-focus-within:text-primary transition-colors" />
-              <input 
-                type="text" 
-                value={globalSearch}
-                onChange={e => setGlobalSearch(e.target.value)}
-                placeholder={activePage === 'SALON' ? "Buscar produto..." : "Buscar pedidos, clientes, produtos..."} 
-                className="w-full bg-muted/30 border border-border/50 rounded-full pl-10 pr-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all" 
-              />
-            </div>
+            {(activePage === 'MY_ORDERS' || activePage === 'DELIVERY' || activePage === 'SALON') && (
+              <div className="relative w-full max-w-md group hidden sm:block">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground size-4 group-focus-within:text-primary transition-colors" />
+                <input 
+                  type="text" 
+                  value={globalSearch}
+                  onChange={e => setGlobalSearch(e.target.value)}
+                  placeholder={activePage === 'SALON' ? "Buscar produto..." : "Buscar pedidos..."} 
+                  className="w-full bg-muted/30 border border-border/50 rounded-full pl-10 pr-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all" 
+                />
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-4">
@@ -174,10 +228,10 @@ export default function ManagerShell() {
             {/* Botão de Tema Removido */}
 
             <div className="flex items-center ml-2 sm:ml-4 sm:border-l border-border/30 pl-2 sm:pl-4">
-              <div className="flex items-center hover:bg-white/[0.03] p-1.5 px-3 rounded-full border border-transparent hover:border-white/5 transition-all cursor-pointer group">
+              <div className="flex items-center cursor-default">
                 <div className="flex flex-col items-end hidden sm:flex">
-                  <span className="text-[13px] font-semibold text-zinc-300 group-hover:text-zinc-100 transition-colors">{user?.name || "Administrador"}</span>
-                  <span className="text-[10px] font-medium tracking-wider text-zinc-500 uppercase mt-0.5 group-hover:text-zinc-400 transition-colors">Acesso Gestão</span>
+                  <span className="text-[13px] font-semibold text-zinc-300">{user?.name || "Administrador"}</span>
+                  <span className="text-[10px] font-medium tracking-wider text-zinc-500 uppercase mt-0.5">Acesso Gestão</span>
                 </div>
               </div>
             </div>
@@ -202,7 +256,7 @@ export default function ManagerShell() {
                 transition={{ type: "spring", bounce: 0, duration: 0.4 }}
                 className="fixed inset-y-0 left-0 w-[280px] bg-card border-r border-border/40 z-50 flex flex-col md:hidden shadow-2xl"
               >
-                <div className="p-6 flex items-center justify-between h-20 border-b border-border/50">
+                <div className="px-6 flex items-center justify-between h-16 shrink-0 border-b border-border/50">
                   <div className="font-bold text-2xl tracking-tighter text-blue-600">
                     Gestor<span className="text-muted-foreground">Jet</span>
                   </div>
@@ -211,13 +265,13 @@ export default function ManagerShell() {
                   </button>
                 </div>
 
-                <nav className="flex-1 py-6 flex flex-col gap-1 px-3 overflow-y-auto">
-                  {navItems.map((item) => (
+                <div className="flex-1 py-4 flex flex-col gap-1 px-3 overflow-y-auto scrollbar-hide">
+                  {navItems.filter(item => user?.role === 'MANAGER' || user?.role === 'SUPER_ADMIN' || !user?.permissions || user.permissions.includes(item.permission)).map((item) => (
                     <button
                       key={item.page}
-                      onClick={() => { setActivePage(item.page); setMobileMenuOpen(false); }}
+                      onClick={() => handleNavigate(item.page)}
                       className={cn(
-                        "flex items-center gap-3 px-3 py-3 rounded-md text-muted-foreground hover:text-foreground hover:bg-zinc-500/10 transition-all w-full text-left font-medium",
+                        "flex items-center gap-3 px-3 py-3 rounded-md text-muted-foreground hover:text-foreground hover:bg-zinc-500/10 transition-all w-full text-left font-medium shrink-0",
                         activePage === item.page && "bg-zinc-500/10 text-foreground"
                       )}
                     >
@@ -225,15 +279,15 @@ export default function ManagerShell() {
                       <span>{item.label}</span>
                     </button>
                   ))}
-                </nav>
+                </div>
 
                 <div className="p-4 border-t border-border/50 shrink-0">
                   <button
                     onClick={logout}
-                    className="flex items-center gap-4 px-3 py-3 rounded-xl text-rose-500 hover:bg-rose-500/10 transition-all w-full"
+                    className="flex items-center gap-4 px-3 py-3 rounded-xl text-muted-foreground hover:text-foreground hover:bg-zinc-500/10 transition-all w-full"
                   >
                     <LogOut size={22} />
-                    <span className="text-sm font-medium">Sair da Gestão</span>
+                    <span className="text-sm font-medium">Sair</span>
                   </button>
                 </div>
               </motion.aside>
@@ -306,16 +360,16 @@ export default function ManagerShell() {
 
         {/* Conteúdo da Sub-View */}
         <main className="flex-1 overflow-x-hidden overflow-y-auto bg-transparent p-4 flex flex-col relative">
-          <AnimatePresence mode="wait">
+          <AnimatePresence>
             <motion.div
               key={activePage}
-              initial={{ opacity: 0, filter: "blur(4px)" }}
-              animate={{ opacity: 1, filter: "blur(0px)" }}
-              exit={{ opacity: 0, filter: "blur(4px)" }}
-              transition={{ duration: 0.2, ease: "easeOut" }}
-              className="flex-1 flex flex-col min-h-0"
+              initial={{ opacity: 0, y: 5 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -5 }}
+              transition={{ duration: 0.15, ease: "easeOut" }}
+              className="flex-1 flex flex-col min-h-0 absolute inset-4"
             >
-              <div className="flex-1 flex flex-col min-h-0">
+              <div className="flex-1 flex flex-col min-h-0 h-full bg-background/50">
                 {renderPage()}
               </div>
             </motion.div>
@@ -328,6 +382,63 @@ export default function ManagerShell() {
           </p>
         </footer>
       </div>
+
+      {/* MODAL DE ALTERAÇÕES NÃO SALVAS */}
+      <AnimatePresence>
+        {pendingNavigation && (
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-card w-full max-w-sm rounded-2xl shadow-xl overflow-hidden border border-border/50"
+            >
+              <div className="p-5 text-center">
+                <div className="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-5 border border-primary/20 shadow-[0_0_15px_rgba(var(--primary),0.15)]">
+                  <AlertCircle className="w-8 h-8 text-primary" strokeWidth={2.5} />
+                </div>
+                <h3 className="font-bold text-lg mb-2 text-foreground">Alterações pendentes</h3>
+                <p className="text-sm text-muted-foreground mb-6">
+                  Você tem alterações que ainda não foram salvas. O que deseja fazer?
+                </p>
+                <div className="flex flex-col gap-2 w-full">
+                  {saveChangesFn && (
+                    <button 
+                      onClick={async () => {
+                        const success = await saveChangesFn();
+                        if (success) {
+                          setHasUnsavedChanges(false);
+                          executeNavigation(pendingNavigation.page, pendingNavigation.params);
+                          setPendingNavigation(null);
+                        }
+                      }} 
+                      className="w-full py-2.5 text-sm font-bold bg-primary text-primary-foreground rounded-xl transition-colors hover:bg-primary/90 shadow-sm"
+                    >
+                      Salvar e Sair
+                    </button>
+                  )}
+                  <button 
+                    onClick={() => {
+                      setHasUnsavedChanges(false);
+                      executeNavigation(pendingNavigation.page, pendingNavigation.params);
+                      setPendingNavigation(null);
+                    }} 
+                    className="w-full py-2.5 text-sm font-bold border border-rose-500/50 text-rose-500 rounded-xl transition-colors hover:bg-rose-500/10"
+                  >
+                    Sair sem salvar
+                  </button>
+                  <button 
+                    onClick={() => setPendingNavigation(null)} 
+                    className="w-full py-2.5 text-sm font-bold text-muted-foreground hover:bg-muted rounded-xl transition-colors"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

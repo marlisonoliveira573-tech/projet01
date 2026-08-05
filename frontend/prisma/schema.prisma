@@ -7,7 +7,6 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// ─── SUPER ADMIN (Dono da Plataforma) ─────────────────
 model SuperAdmin {
   id        String   @id @default(uuid())
   email     String   @unique
@@ -16,59 +15,202 @@ model SuperAdmin {
   createdAt DateTime @default(now())
 }
 
-// ─── TENANT (Cada Restaurante/Empresa) ─────────────────
 model Tenant {
-  id          String    @id @default(uuid())
-  name        String    // Nome do estabelecimento
-  ownerName   String    // Nome do responsável
-  email       String    @unique
-  password    String    // Senha de acesso do gestor
-  phone       String?
-  status      String    @default("ACTIVE") // ACTIVE, SUSPENDED, INACTIVE
-  plan        String    @default("BASIC")
-  slug                String?   @unique
-  customerLinkEnabled Boolean   @default(true)
-  whatsappStatus      String    @default("DISCONNECTED") // DISCONNECTED, CONNECTING, CONNECTED, QR_READY
+  id                  String              @id @default(uuid())
+  name                String
+  ownerName           String
+  email               String
+  password            String
+  phone               String?
+  status              String              @default("ACTIVE")
+  plan                String              @default("BASIC")
+  slug                String?             @unique
+  customerLinkEnabled Boolean             @default(true)
+  whatsappStatus      String              @default("DISCONNECTED")
   whatsappNumber      String?
   whatsappQrCode      String?
-  createdAt   DateTime  @default(now())
-  lastLoginAt DateTime?
-  // Relacionamentos
-  users         User[]
-  products      Product[]
-  orders        Order[]
-  settings      Settings[]
-  neighborhoods Neighborhood[]
-  schedule      DailySchedule[]
+  createdAt           DateTime            @default(now())
+  lastLoginAt         DateTime?
+  categories          Category[]
+  coupons             Coupon[]
+  couriers            Courier[]
+  customers           Customer[]
+  schedule            DailySchedule[]
+  distanceRules       DistanceRule[]
+  neighborhoods       Neighborhood[]
+  orders              Order[]
+  polygonRules        PolygonRule[]
+  products            Product[]
+  settings            Settings?
+  stockItems          StockItem[]
+  stockMovements      StockMovement[]
+  users               User[]
+  campaigns           Campaign[]
+  roles               Role[]
+  employeePayments    EmployeePayment[]
+  employeeDocuments   EmployeeDocument[]
+  employeeLogs        EmployeeLog[]
+  financialMovements  FinancialMovement[]
+
+  whatsappSessions     WhatsappSession[]
+  whatsappContacts     WhatsappContact[]
+  whatsappChats        WhatsappChat[]
+  whatsappMessages     WhatsappMessage[]
+  whatsappLogs         WhatsappLog[]
+  messageQueue         MessageQueue[]
 }
 
-// ─── USER (Funcionários de cada Tenant) ────────────────
 model User {
-  id       String @id @default(uuid())
-  email    String @unique
-  password String
+  id       String  @id @default(uuid())
+  email    String? // Opcional agora, pois nem todo colaborador tem acesso ao sistema
+  password String?
   name     String
-  role     String   // MANAGER, WAITER, KITCHEN, CASHIER
+
+  // Legacy role for backwards compatibility, we might remove it later
+  role String @default("WAITER")
+
+  // -- DADOS DE RH --
+  cpf           String?
+  rg            String?
+  birthDate     DateTime?
+  gender        String?
+  maritalStatus String?
+  nationality   String?
+  phone         String?
+  mobile        String?
+  zipCode       String?
+  address       String?
+  number        String?
+  neighborhood  String?
+  city          String?
+  state         String?
+  complement    String?
+
+  roleId  String?
+  roleRef Role?   @relation(fields: [roleId], references: [id])
+
+  admissionDate  DateTime?
+  salary         Float?
+  contractType   String?
+  employeeStatus String    @default("ACTIVE") // ACTIVE, INACTIVE, VACATION, LEAVE
+  observations   String?
+
+  bank          String?
+  agency        String?
+  account       String?
+  accountType   String?
+  accountHolder String?
+  pixKey        String?
+  pixType       String?
+
+  hasSystemAccess   Boolean @default(false)
+  systemPermissions String? // JSON array overrides specific to this user (optional)
+
   tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  payments  EmployeePayment[]
+  documents EmployeeDocument[]
+  logs      EmployeeLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 }
 
-// ─── PRODUCT ───────────────────────────────────────────
-model Product {
+model Role {
+  id              String  @id @default(uuid())
+  tenantId        String
+  name            String
+  description     String?
+  color           String?
+  suggestedSalary Float?
+  permissions     String // JSON array de permissoes ex: '["VIEW_ORDERS", "CREATE_ORDER"]'
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  users  User[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+}
+
+model EmployeePayment {
+  id          String   @id @default(uuid())
+  tenantId    String
+  userId      String
+  type        String // SALARY, BONUS, COMMISSION, OVERTIME, ADVANCE, VOUCHER, DISCOUNT, ABSENCE, LOAN
+  amount      Float
+  date        DateTime
+  notes       String?
+  status      String   @default("PENDING") // PAID, PENDING, CANCELLED
+  attachments String? // URL to receipt etc
+  createdBy   String? // Name or ID of the manager who registered this
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+}
+
+model EmployeeDocument {
+  id       String  @id @default(uuid())
+  tenantId String
+  userId   String
+  type     String // CPF, RG, CNH, WORK_CARD, ADDRESS_PROOF, CONTRACT, OTHER
+  fileUrl  String
+  fileName String?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+}
+
+model EmployeeLog {
   id          String  @id @default(uuid())
+  tenantId    String
+  userId      String
+  action      String // CREATED, UPDATED, LOGIN, LOGOUT, PERMISSION_CHANGED, etc
+  description String
+  ip          String?
+  createdBy   String?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+}
+
+model Product {
+  id          String    @id @default(uuid())
   name        String
   description String
   price       Float
+  categoryId  String?
   category    String
   image       String?
-  active      Boolean @default(true)
+  active      Boolean   @default(true)
   tenantId    String
-  tenant      Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  categoryRef Category? @relation(fields: [categoryId], references: [id])
 }
 
-// ─── ORDER ─────────────────────────────────────────────
+model Category {
+  id          String    @id @default(uuid())
+  name        String
+  description String?
+  active      Boolean   @default(true)
+  order       Int       @default(0)
+  tenantId    String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  products    Product[]
+}
+
 model Order {
-  id            String      @id @default(uuid())
+  id            String  @id @default(uuid())
   orderNumber   Int
   status        String
   origin        String
@@ -82,28 +224,44 @@ model Order {
   total         Float
   attendantName String?
   notes         String?
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
-  items         OrderItem[]
-  tenantId      String
-  tenant        Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  // Cancelamentos e Estornos
+  cancellationReason String?
+  refundStatus       String?   @default("NONE") // NONE, AWAITING_REFUND, REFUNDED
+  refundMethod       String?
+  refundedAt         DateTime?
+
+  // Mercado Pago
+  paymentGateway String? @default("OFFLINE") // OFFLINE, MERCADOPAGO
+  mpPaymentId    String?
+  paymentStatus  String? @default("PENDING") // PENDING, PAID, CANCELLED
+  qrCode         String?
+  qrCodeBase64   String?
+  ticketUrl      String?
+
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  tenantId    String
+  courierId   String?
+  tableNumber String?
+  courier     Courier?    @relation(fields: [courierId], references: [id])
+  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  items       OrderItem[]
 }
 
-// ─── ORDER ITEM ────────────────────────────────────────
 model OrderItem {
-  id       String @id @default(uuid())
+  id       String  @id @default(uuid())
   orderId  String
-  order    Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
   name     String
   quantity Int
   price    Float
+  notes    String?
+  order    Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
 }
 
-// ─── SETTINGS ──────────────────────────────────────────
 model Settings {
   id                 String  @id @default(uuid())
   tenantId           String  @unique
-  tenant             Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   storeName          String  @default("")
   storeLogo          String?
   storeBanner        String?
@@ -119,35 +277,367 @@ model Settings {
   activePrinter      String  @default("")
   manualOverride     Boolean @default(false)
   manualStatus       String  @default("OPEN")
+  tables             String? @default("[]")
+  storeLat           Float?
+  storeLng           Float?
+
+  // Integração Mercado Pago
+  mpAccessToken String?
+  mpPublicKey   String?
+
+  cnpj                      String?
+  courierNotice             String?
+  printCopies               Int     @default(1)
+  printLogo                 Boolean @default(false)
+  storeCep                  String?
+  storeNeighborhood         String?
+  storeCityState            String?
+  bannerBgColor             String?
+  timezone                  String  @default("America/Manaus")
+  minDeliveryTime           Int     @default(40)
+  maxDeliveryTime           Int     @default(60)
+  activeOrderTypeDelivery   Boolean @default(true)
+  activeOrderTypeTakeaway   Boolean @default(true)
+  activeOrderTypeLocal      Boolean @default(true)
+  halfHalfPricing           String  @default("HIGHEST")
+  acceptedPaymentCredit     Boolean @default(true)
+  acceptedPaymentDebit      Boolean @default(true)
+  acceptedPaymentCash       Boolean @default(true)
+  acceptedPaymentPixMachine Boolean @default(true)
+  acceptedPaymentPixOnline  Boolean @default(false)
+  tenant                    Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 }
 
-// ─── NEIGHBORHOOD ──────────────────────────────────────
+model DistanceRule {
+  id            String @id @default(uuid())
+  tenantId      String
+  maxDistanceKm Float
+  fee           Float
+  tenant        Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model PolygonRule {
+  id          String @id @default(uuid())
+  tenantId    String
+  name        String
+  type        String @default("FEE")
+  fee         Float?
+  coordinates String
+  tenant      Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
 model Neighborhood {
   id       String @id @default(uuid())
   tenantId String
-  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   name     String
   fee      Float
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 }
 
-// ─── DAILY SCHEDULE ────────────────────────────────────
 model DailySchedule {
   id        String  @id @default(uuid())
   tenantId  String
-  tenant    Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   dayOfWeek Int
   isOpen    Boolean @default(false)
   openTime  String
   closeTime String
+  tenant    Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 }
 
-// ─── SYSTEM ALERTS (Global Notifications) ──────────────
 model SystemAlert {
   id        String    @id @default(uuid())
   title     String
   message   String
-  type      String    @default("INFO") // INFO, WARNING, MAINTENANCE
+  type      String    @default("INFO")
   active    Boolean   @default(true)
   createdAt DateTime  @default(now())
   expiresAt DateTime?
+}
+
+model StockItem {
+  id         String          @id @default(uuid())
+  tenantId   String
+  name       String
+  category   String          @default("Outros")
+  unit       String          @default("un")
+  currentQty Float           @default(0)
+  minQty     Float           @default(0)
+  costPrice  Float           @default(0)
+  active     Boolean         @default(true)
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+  tenant     Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  movements  StockMovement[]
+}
+
+model StockMovement {
+  id          String    @id @default(uuid())
+  tenantId    String
+  stockItemId String
+  type        String
+  qty         Float
+  qtyBefore   Float
+  qtyAfter    Float
+  reason      String    @default("")
+  createdBy   String    @default("")
+  createdAt   DateTime  @default(now())
+  stockItem   StockItem @relation(fields: [stockItemId], references: [id], onDelete: Cascade)
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model Courier {
+  id           String                   @id @default(uuid())
+  tenantId     String
+  name         String
+  phone        String
+  vehicle      String                   @default("MOTO")
+  status       String                   @default("OFFLINE")
+  active       Boolean                  @default(true)
+  lat          Float?
+  lng          Float?
+  speed        Float?
+  heading      Float?
+  accuracy     Float?
+  battery      Float?
+  photoUrl     String?
+  licensePlate String?
+  token        String                   @unique @default(uuid())
+  login        String?                  @unique
+  password     String?
+  lastUpdate   DateTime?
+  createdAt    DateTime                 @default(now())
+  updatedAt    DateTime                 @default(now()) @updatedAt
+  tenant       Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  orders       Order[]
+  locations    CourierLocationHistory[]
+}
+
+model CourierLocationHistory {
+  id        String   @id @default(uuid())
+  courierId String
+  lat       Float
+  lng       Float
+  speed     Float?
+  heading   Float?
+  accuracy  Float?
+  battery   Float?
+  timestamp DateTime @default(now())
+  courier   Courier  @relation(fields: [courierId], references: [id], onDelete: Cascade)
+}
+
+model Coupon {
+  id            String    @id @default(uuid())
+  tenantId      String
+  code          String
+  type          String
+  discount      Float
+  minOrderValue Float?
+  expiresAt     DateTime?
+  usageLimit    Int?
+  usedCount     Int       @default(0)
+  active        Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, code])
+}
+
+model Customer {
+  id          String   @id @default(uuid())
+  tenantId    String
+  phone       String
+  name        String
+  notes       String?
+  totalOrders Int      @default(0)
+  totalSpent  Float    @default(0)
+  addresses   String?  @default("[]")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, phone])
+}
+
+model Campaign {
+  id              String              @id @default(uuid())
+  tenantId        String
+  name            String
+  description     String?
+  messageTemplate String
+  imageUrl        String?
+  linkUrl         String?
+  scheduledFor    DateTime?
+  status          String              @default("PENDING") // PENDING, RUNNING, PAUSED, COMPLETED, CANCELLED
+  intervalSeconds Int                 @default(30)
+  totalRecipients Int                 @default(0)
+  sentCount       Int                 @default(0)
+  failedCount     Int                 @default(0)
+  createdBy       String?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  tenant          Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  recipients      CampaignRecipient[]
+  messageQueue    MessageQueue[]
+}
+
+model CampaignRecipient {
+  id         String    @id @default(uuid())
+  campaignId String
+  customerId String?
+  phone      String
+  name       String?
+  status     String    @default("PENDING") // PENDING, SENT, FAILED, CANCELLED
+  error      String?
+  sentAt     DateTime?
+  campaign   Campaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+}
+
+// ==========================================
+// WHATSAPP INTEGRATION MODELS (SQLite)
+// ==========================================
+
+model WhatsappSession {
+  id          String   @id @default(uuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  status      String   @default("DISCONNECTED") // DISCONNECTED, CONNECTING, QR_READY, CONNECTED
+  instanceName String?
+  phoneNumber String?
+  ownerNumber String?
+  qrCode      String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId])
+}
+
+model WhatsappContact {
+  id            String   @id @default(uuid())
+  tenantId      String
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  jid           String // Ex: 5511999999999@s.whatsapp.net
+  name          String?
+  pushName      String?
+  profilePicUrl String?
+  isGroup       Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  chats WhatsappChat[]
+
+  @@unique([tenantId, jid])
+}
+
+model WhatsappChat {
+  id          String           @id @default(uuid())
+  tenantId    String
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  jid         String
+  contact     WhatsappContact? @relation(fields: [tenantId, jid], references: [tenantId, jid])
+  name        String?
+  unreadCount Int              @default(0)
+  timestamp   Int // UNIX timestamp
+  isArchived  Boolean          @default(false)
+  isPinned    Boolean          @default(false)
+  isMuted     Boolean          @default(false)
+
+  messages WhatsappMessage[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, jid])
+}
+
+model WhatsappMessage {
+  id       String @id @default(uuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  chatId String
+  chat   WhatsappChat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+
+  messageId String // Message ID from Baileys
+  body      String?
+  type      String // conversation, imageMessage, audioMessage, etc.
+  fromMe    Boolean
+  timestamp Int
+  ack       Int     @default(0) // 0=ERROR, 1=PENDING, 2=SENT, 3=DELIVERED, 4=READ
+
+  hasMedia      Boolean @default(false)
+  mediaUrl      String? // Local path or S3 URL
+  mediaMimeType String?
+  mediaFileName String?
+
+  replyToId   String? // Reference to another WhatsappMessage.messageId
+  isForwarded Boolean @default(false)
+  isDeleted   Boolean @default(false)
+  isEdited    Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, messageId])
+}
+
+
+model WhatsappLog {
+  id       String  @id @default(uuid())
+  tenantId String
+  tenant   Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  level    String // INFO, WARN, ERROR
+  source   String // ADAPTER, WEBHOOK, QUEUE, API
+  message  String
+  metadata String? // JSON stringified since SQLite has no JSON type
+
+  createdAt DateTime @default(now())
+}
+
+model FinancialMovement {
+  id            String   @id @default(uuid())
+  tenantId      String
+  description   String
+  type          String // INCOME, EXPENSE
+  amount        Float
+  status        String   @default("PAID") // PENDING, PAID, CANCELLED, REFUNDED
+  category      String
+  paymentMethod String?
+  originId      String? // References Order ID or other entity
+  originType    String? // "ORDER", "MANUAL", etc.
+  date          DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model MessageQueue {
+  id          String   @id @default(uuid())
+  tenantId    String
+  campaignId  String?
+  recipientId String?
+  phone       String
+  messageText String
+  imageUrl    String?
+  status      String   @default("PENDING")
+  attempts    Int      @default(0)
+  maxAttempts Int      @default(3)
+  error       String?
+  scheduledAt DateTime @default(now())
+  processedAt DateTime?
+  createdAt   DateTime @default(now())
+  
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  campaign Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+}
+
+model Lead {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  name      String?
+  phone     String?
+  storeName String?
+  status    String   @default("NEW") // NEW, CONTACTED, CONVERTED, LOST
+  createdAt DateTime @default(now())
 }

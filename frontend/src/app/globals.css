@@ -1,3 +1,4 @@
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap');
 @import "tailwindcss";
 
 @theme {
@@ -20,6 +21,19 @@
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
+
+  /* Custom Blue Scale Override based on #0068ff */
+  --color-blue-50: #edf4ff;
+  --color-blue-100: #dbe9ff;
+  --color-blue-200: #b5d3ff;
+  --color-blue-300: #8fbcff;
+  --color-blue-400: #68a6ff;
+  --color-blue-500: #0068ff;
+  --color-blue-600: #005ce6;
+  --color-blue-700: #0050cc;
+  --color-blue-800: #0043b3;
+  --color-blue-900: #003799;
+  --color-blue-950: #002a7f;
 }
 
 :root {
@@ -28,7 +42,7 @@
   --foreground: #18181b;
   --card: #ffffff;
   --card-foreground: #18181b;
-  --primary: #18181b; /* Very dark zinc */
+  --primary: #0068ff;
   --primary-foreground: #ffffff;
   --secondary: #f4f4f5;
   --secondary-foreground: #27272a;
@@ -46,8 +60,8 @@
   --foreground: #ededed;
   --card: #0a0a0a;
   --card-foreground: #ededed;
-  --primary: #ffffff;
-  --primary-foreground: #000000;
+  --primary: #0068ff;
+  --primary-foreground: #ffffff;
   --secondary: #171717;
   --secondary-foreground: #ededed;
   --accent: #262626;
@@ -129,4 +143,52 @@ input[type="number"]::-webkit-outer-spin-button {
 
 input[type="number"] {
     -moz-appearance: textfield;
+}
+
+/* ─── MAP MARKER TRANSITIONS ──────────────────────────── */
+.courier-marker {
+  transition: transform 1.5s ease-out !important;
+}
+
+/* ─── LEAFLET DARK POPUP OVERRIDE ─────────────────────── */
+.dark-popup .leaflet-popup-content-wrapper, 
+.dark-popup .leaflet-popup-tip {
+  background: #09090b !important; /* bg-zinc-950 */
+  color: #f4f4f5 !important;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5) !important;
+}
+.dark-popup .leaflet-popup-content-wrapper {
+  border: 1px solid #27272a !important; /* border-zinc-800 */
+  border-radius: 12px !important;
+  padding: 0 !important;
+}
+.dark-popup .leaflet-popup-content {
+  margin: 0 !important;
+  width: auto !important;
+}
+.dark-popup .leaflet-popup-close-button {
+  color: #a1a1aa !important;
+  padding: 8px 8px 0 0 !important;
+}
+.dark-popup .leaflet-popup-close-button:hover {
+  color: #f4f4f5 !important;
+}
+
+@layer utilities {
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@keyframes bouncePin {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
 }

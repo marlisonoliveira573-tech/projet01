@@ -3,20 +3,23 @@
 import { createContext, useContext, useState, ReactNode } from "react";
 
 export type SystemView = 'CUSTOMER' | 'MANAGER' | 'WAITER' | 'KITCHEN' | 'SUPER_ADMIN';
-export type UserRole = 'MANAGER' | 'WAITER' | 'KITCHEN' | 'CASHIER' | 'SUPER_ADMIN';
+export type UserRole = 'MANAGER' | 'WAITER' | 'KITCHEN' | 'CASHIER' | 'SUPER_ADMIN' | 'EMPLOYEE';
 
 interface UserSession {
+  id: string;
   name: string;
   email: string;
   role: UserRole;
   tenantId: string; // '' for super admin
+  permissions: string[];
 }
 
 interface SessionContextType {
   currentView: SystemView;
   isAuthenticated: boolean;
   user: UserSession | null;
-  login: (email: string, password: string) => Promise<boolean>;
+  login: (email: string, password: string) => Promise<any>;
+  confirmLogin: (account: any, email: string) => void;
   logout: () => void;
   switchView: (view: SystemView) => void;
   updateSessionEmail: (newEmail: string) => void;
@@ -39,30 +42,41 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // Removed getDefaultTenantId() to prevent race conditions with [slug]/page.tsx
   }, []);
 
-  const login = async (email: string, password: string): Promise<boolean> => {
+  const login = async (email: string, password: string): Promise<any> => {
     try {
       const res = await verifyLogin(email, password);
-      if (res.success && res.data) {
-        setUser({ name: res.data.name, email, role: res.data.role as UserRole, tenantId: res.data.tenantId });
-        setIsAuthenticated(true);
-        switch (res.data.role) {
-          case 'MANAGER':
-          case 'CASHIER':
-            setCurrentView('MANAGER');
-            break;
-          case 'WAITER':
-            setCurrentView('WAITER');
-            break;
-          case 'KITCHEN':
-            setCurrentView('KITCHEN');
-            break;
-        }
-        return true;
+      if (res.success && res.data && res.data.account) {
+         confirmLogin(res.data.account, email);
+         return { success: true };
+      } else if (res.success && res.data && res.data.needsSelection) {
+         return { success: true, needsSelection: true, accounts: res.data.accounts };
       }
-      return false;
-    } catch (e) {
-      console.error(e);
-      return false;
+      return { success: false };
+    } catch (error) {
+      console.error(error);
+      return { success: false };
+    }
+  };
+
+  const confirmLogin = (account: any, email: string) => {
+    const permissions = account.permissions || [];
+    setUser({ id: account.id, name: account.name, email, role: account.role as UserRole, tenantId: account.tenantId, permissions });
+    setIsAuthenticated(true);
+    switch (account.role) {
+      case 'SUPER_ADMIN':
+        setCurrentView('SUPER_ADMIN');
+        break;
+      case 'MANAGER':
+      case 'CASHIER':
+      case 'EMPLOYEE':
+        setCurrentView('MANAGER');
+        break;
+      case 'WAITER':
+        setCurrentView('WAITER');
+        break;
+      case 'KITCHEN':
+        setCurrentView('KITCHEN');
+        break;
     }
   };
 
@@ -79,7 +93,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <SessionContext.Provider value={{ currentView, isAuthenticated, user, login, logout, switchView, updateSessionEmail, publicTenantId, setPublicTenantId }}>
+    <SessionContext.Provider value={{ currentView, isAuthenticated, user, login, confirmLogin, logout, switchView, updateSessionEmail, publicTenantId, setPublicTenantId }}>
       {children}
     </SessionContext.Provider>
   );

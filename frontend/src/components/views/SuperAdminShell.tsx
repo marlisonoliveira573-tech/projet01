@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { LayoutDashboard, Building2, LogOut, Shield, Menu, X, Bell, PieChart } from "lucide-react";
+import { LayoutDashboard, Building2, LogOut, Shield, Menu, X, Bell, PieChart, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import DashboardView from "@/components/views/superadmin/DashboardView";
 import AccountsView from "@/components/views/superadmin/AccountsView";
 import AlertsView from "@/components/views/superadmin/AlertsView";
 import AnalyticsView from "@/components/views/superadmin/AnalyticsView";
+import LeadsView from "@/components/views/superadmin/LeadsView";
 
 interface Props {
   admin: { id: string; name: string };
@@ -17,6 +18,7 @@ interface Props {
 const navItems = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'accounts', label: 'Contas', icon: Building2 },
+  { id: 'leads', label: 'Leads (Cadastros)', icon: Users },
   { id: 'alerts', label: 'Avisos', icon: Bell },
   { id: 'analytics', label: 'Relatórios', icon: PieChart },
 ];
@@ -29,6 +31,7 @@ export default function SuperAdminShell({ admin, onLogout }: Props) {
     switch (activeTab) {
       case 'dashboard': return <DashboardView />;
       case 'accounts': return <AccountsView />;
+      case 'leads': return <LeadsView />;
       case 'alerts': return <AlertsView />;
       case 'analytics': return <AnalyticsView />;
       default: return <DashboardView />;

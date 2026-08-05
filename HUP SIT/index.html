@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HUP SIT | Desenvolvimento Web Avançado</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <!-- Premium Custom Cursor -->
+    <div id="custom-cursor"></div>
+    <div id="custom-cursor-follower"></div>
+
+    <!-- Subtle HUD Elements -->
+    <div class="hud-grid"></div>
+    <div class="hud-crosshair top-left"></div>
+    <div class="hud-crosshair top-right"></div>
+    <div class="hud-crosshair bottom-left"></div>
+    <div class="hud-crosshair bottom-right"></div>
+
+    <!-- Header -->
+    <header class="header">
+        <div class="logo magnetic">
+            <!-- Sleek futuristic geometric logo -->
+            <svg class="logo-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M2 12L12 2l10 10-10 10L2 12z" stroke="url(#hup_linear)" stroke-width="2" fill="transparent"/>
+                <circle cx="12" cy="12" r="3" fill="#1f1f1f"/>
+                <defs>
+                    <linearGradient id="hup_linear" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+                        <stop stop-color="#4285F4"/>
+                        <stop offset="1" stop-color="#8A2BE2"/>
+                    </linearGradient>
+                </defs>
+            </svg>
+            <span class="logo-text">HUP <span class="logo-bold">SIT</span></span>
+        </div>
+        
+        <nav class="nav-menu">
+            <a href="#" class="magnetic">Soluções <span class="arrow">v</span></a>
+            <a href="#" class="magnetic">Projetos</a>
+            <a href="#" class="magnetic">Tecnologia</a>
+            <a href="#" class="magnetic">Sobre nós</a>
+        </nav>
+
+        <div class="header-action">
+            <button class="btn-dark btn-hover-glow magnetic">Iniciar Projeto &rarr;</button>
+        </div>
+    </header>
+
+    <!-- Hero Section -->
+    <section class="hero">
+        <canvas id="particle-canvas"></canvas>
+        <div class="hero-content reveal-scale">
+            <div class="hero-badge reveal delay-1 magnetic">
+                <span class="pulse-dot"></span> Sistemas Web de Alta Performance
+            </div>
+            
+            <!-- Stagger Text Reveal Title -->
+            <h1 class="hero-title stagger-text">
+                Experimente o futuro do desenvolvimento frontend
+            </h1>
+            
+            <p class="hero-subtitle stagger-text">
+                Transformamos autoridade visual em código. Criamos experiências imersivas, escaláveis e tecnologicamente superiores para o seu negócio.
+            </p>
+            <div class="hero-buttons reveal delay-4">
+                <button class="btn-dark btn-large btn-hover-glow magnetic" data-cursor="hover">
+                    Fale com nossos engenheiros
+                </button>
+                <button class="btn-light btn-large btn-hover-slide magnetic" data-cursor="hover">
+                    Ver portfólio
+                </button>
+            </div>
+        </div>
+        
+        <div class="hud-coordinates">SYS.LAT: 34.0522° N | SYS.LNG: 118.2437° W | STATUS: ONLINE</div>
+    </section>
+
+    <!-- Tech Stack Icons Row -->
+    <section class="icons-row-section reveal">
+        <div class="icons-track">
+            <!-- Icons -->
+            <div class="icon-circle icon-float magnetic"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><circle cx="12" cy="12" r="4"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(30 12 12)" fill="none" stroke="currentColor" stroke-width="2"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(150 12 12)" fill="none" stroke="currentColor" stroke-width="2"/></svg></div>
+            <div class="icon-circle icon-float magnetic" style="animation-delay: 0.2s;"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg></div>
+            <div class="icon-circle icon-float magnetic" style="animation-delay: 0.4s;"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 8l5 4-5 4M13 16h4"/></svg></div>
+            <div class="icon-circle icon-float magnetic" style="animation-delay: 0.6s;"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></svg></div>
+            <div class="icon-circle icon-float magnetic" style="animation-delay: 0.8s;"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M12 2L2 22h20L12 2z"/></svg></div>
+            <div class="icon-circle icon-float magnetic"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><circle cx="12" cy="12" r="4"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(30 12 12)" fill="none" stroke="currentColor" stroke-width="2"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(150 12 12)" fill="none" stroke="currentColor" stroke-width="2"/></svg></div>
+            <div class="icon-circle icon-float magnetic" style="animation-delay: 0.2s;"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg></div>
+        </div>
+    </section>
+
+    <!-- Typing Text Section -->
+    <section class="typing-section reveal">
+        <h2 class="stagger-text">
+            A HUP SIT é o seu estúdio de arquitetura de software, construindo fundações digitais sólidas para a era da inteligência artificial.
+        </h2>
+    </section>
+
+    <!-- Feature Section 1 -->
+    <section class="feature-section">
+        <div class="feature-content reveal">
+            <h3 class="feature-tag">01. INTERFACES VIVAS</h3>
+            <h2 class="stagger-text">Autoridade Visual em cada pixel</h2>
+            <p>Construímos plataformas que respiram. Muito além do visual estático, aplicamos física avançada, shaders e webGL para criar ambientes interativos que capturam a atenção e guiam o usuário de forma instintiva e memorável.</p>
+        </div>
+        <div class="feature-visual reveal reveal-right" data-cursor="mockup">
+            <div class="mockup-container light-mockup-glow interactive-layer">
+                <div class="mockup-window light-mockup parallax-inner">
+                    <div class="mockup-header-dots">
+                        <span></span><span></span><span></span>
+                    </div>
+                    <div class="mockup-body-lines">
+                        <div class="mockup-line w-80"></div>
+                        <div class="mockup-line w-60"></div>
+                        <div class="mockup-line w-40"></div>
+                    </div>
+                    <div class="mockup-ui-card magnetic">
+                        <div class="ui-avatar"></div>
+                        <div class="ui-info">
+                            <div class="ui-line w-70"></div>
+                            <div class="ui-line w-40"></div>
+                        </div>
+                    </div>
+                    <!-- Sci-fi glass overlay -->
+                    <div class="glass-overlay">
+                        <div class="scan-line"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Feature Section 2 -->
+    <section class="feature-section feature-reverse">
+        <div class="feature-visual reveal reveal-left" data-cursor="terminal">
+            <div class="mockup-container interactive-layer">
+                <div class="mockup-window dark-mockup parallax-inner">
+                    <div class="mockup-header">
+                        <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+                        <span class="mockup-title">sys_monitor.sh</span>
+                    </div>
+                    <div class="mockup-body">
+                        <div class="terminal-code">
+                            <p><span class="term-green">➜</span> <span class="term-blue">~</span> ./hup_sit_deploy --optimize</p>
+                            <p class="term-muted">Inicializando otimização de renderização...</p>
+                            <p class="term-yellow">Carregando texturas otimizadas [■■■■■■■■■■] 100%</p>
+                            <p class="term-yellow">Compilando shaders WebGL       [■■■■■■■■■■] 100%</p>
+                            <pre>
+<span class="term-purple">async function</span> <span class="term-blue">renderPremiumExperience</span>() {
+  <span class="term-purple">await</span> <span class="term-yellow">gpu.accelerate</span>({
+    particles: <span class="term-green">true</span>,
+    physics: <span class="term-green">true</span>,
+    latency: <span class="term-red">0ms</span>
+  });
+  <span class="term-blue">console</span>.log(<span class="term-green">"Imersão máxima atingida."</span>);
+}</pre>
+                        <p class="term-green blink">Sucesso. Sistema operando a 60 FPS. █</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="feature-content reveal">
+            <h3 class="feature-tag">02. ALTA PERFORMANCE</h3>
+            <h2 class="stagger-text">Engenharia de ponta a ponta</h2>
+            <p>O impacto visual não deve custar o desempenho. Nossa arquitetura garante tempos de carregamento instantâneos e fluidez absoluta, utilizando técnicas de aceleração por hardware e código altamente otimizado.</p>
+        </div>
+    </section>
+
+    <!-- Feature Section 3 -->
+    <section class="feature-section">
+        <div class="feature-content reveal">
+            <h3 class="feature-tag">03. ESCALABILIDADE</h3>
+            <h2 class="stagger-text">Preparado para o futuro</h2>
+            <p>Criamos bases sólidas prontas para escalar junto com o seu negócio. Da concepção à entrega, implementamos arquiteturas modulares, seguras e perfeitamente integráveis com sistemas de Inteligência Artificial.</p>
+        </div>
+        <div class="feature-visual reveal reveal-right" data-cursor="sdk">
+            <div class="mockup-container interactive-layer">
+                <div class="mockup-window blue-mockup parallax-inner">
+                    <div class="blue-glow dynamic-glow"></div>
+                    <div class="hud-circle-outer"></div>
+                    <div class="hud-circle-inner"></div>
+                    <h2 class="blue-title">HUP SIT Core</h2>
+                    <div class="hud-data-lines">
+                        <span>DATA_SYNC: OK</span>
+                        <span>NODE_LINK: SECURE</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <script src="main.js"></script>
+</body>
+</html>

@@ -11,3 +11,13 @@ build/
 *.log
 .DS_Store
 backend.7z
+
+pgsql/
+postgres-bin/
+mariadb-11.4.2-winx64/
+mariadb.zip
+postgres.zip
+zip_project.7z
+
+HUP SIT/*.zip
+HUP SIT/*.7z

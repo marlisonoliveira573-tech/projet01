@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { Bell, Plus, Trash2, Info, AlertTriangle, ShieldAlert, Edit2 } from "lucide-react";
 import { getSystemAlerts, createSystemAlert, deleteSystemAlert, updateSystemAlert } from "@/app/actions";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
 
 export default function AlertsView() {
   const [alerts, setAlerts] = useState<any[]>([]);
@@ -11,6 +12,7 @@ export default function AlertsView() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formData, setFormData] = useState({ title: '', message: '', type: 'INFO' });
+  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
 
   useEffect(() => {
     loadAlerts();
@@ -45,10 +47,14 @@ export default function AlertsView() {
   };
 
   const handleDelete = async (id: string) => {
-    if(confirm("Deseja excluir este alerta? Ele sumirá do painel de todos os restaurantes.")) {
-      await deleteSystemAlert(id);
-      loadAlerts();
-    }
+    setDeleteConfirm(id);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteConfirm) return;
+    await deleteSystemAlert(deleteConfirm);
+    setDeleteConfirm(null);
+    loadAlerts();
   };
 
   const getIcon = (type: string) => {
@@ -169,6 +175,17 @@ export default function AlertsView() {
             </div>
           ))}
         </div>
+      )}
+      
+      {deleteConfirm && (
+        <ConfirmModal
+          title="Excluir Alerta"
+          isOpen={!!deleteConfirm}
+          message="Deseja excluir este alerta? Ele sumirá do painel de todos os restaurantes vinculados. Esta ação não pode ser desfeita."
+          onConfirm={confirmDelete}
+          onCancel={() => setDeleteConfirm(null)}
+          confirmText="Excluir"
+        />
       )}
     </div>
   );

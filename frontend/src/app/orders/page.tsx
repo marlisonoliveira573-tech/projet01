@@ -474,7 +474,7 @@ export default function OmnichannelOrders() {
                         {selectedOrder.address ? (
                           <p className="text-xs font-medium leading-relaxed">{selectedOrder.address}</p>
                         ) : selectedOrder.tableNumber ? (
-                          <p className="font-bold text-primary">Mesa {selectedOrder.tableNumber}</p>
+                          <p className="font-bold text-primary">{selectedOrder.tableNumber?.toLowerCase().includes('mesa') ? selectedOrder.tableNumber : `Mesa ${selectedOrder.tableNumber}`}</p>
                         ) : (
                           <p className="text-xs font-medium">Retirada no Balcão</p>
                         )}

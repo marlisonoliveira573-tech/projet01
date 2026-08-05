@@ -7,18 +7,21 @@ import {
   CreditCard, Banknote, CheckCircle2, ChevronRight, ArrowLeft,
   User, Smartphone, X, Lock, Eye, EyeOff, Store, Image as ImageIcon, Clock,
   Flame, ShoppingBag, Bike, Award, Heart, ChefHat, Star, Sparkles,
-  Coffee, Cake, Utensils
+  Coffee, Cake, Utensils, Tag, Package, Pizza, Sandwich, Leaf, Beef
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useSession } from "@/contexts/SessionContext";
 import { useOrders, Order } from "@/contexts/OrdersContext";
 import { useProducts, Product } from "@/contexts/ProductsContext";
+import { useCategories } from "@/contexts/CategoriesContext";
 import { useSettings } from "@/contexts/SettingsContext";
+import { validateCoupon } from "@/app/actions";
 
 export default function CustomerView() {
-  const { setPublicTenantId } = useSession();
+  const { publicTenantId, setPublicTenantId } = useSession();
   const { orders, addOrder } = useOrders();
   const { activeProducts } = useProducts();
+  const { activeCategories } = useCategories();
   const { settings } = useSettings();
   
   const [cart, setCart] = useState<{product: Product, quantity: number}[]>([]);
@@ -33,8 +36,13 @@ export default function CustomerView() {
   const [isMyOrdersOpen, setIsMyOrdersOpen] = useState(false);
   const [trackingOrderId, setTrackingOrderId] = useState<string | null>(null);
   
-  const defaultCategories = ['Pratos Principais', 'Bebidas', 'Sobremesas', 'Adicionais'];
-  const [activeCategory, setActiveCategory] = useState(defaultCategories[0]);
+  const [activeCategory, setActiveCategory] = useState<string>("");
+
+  useEffect(() => {
+    if (!activeCategory && activeCategories.length > 0) {
+      setActiveCategory(activeCategories[0].name);
+    }
+  }, [activeCategory, activeCategories]);
 
   // Custom Toast State
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -51,10 +59,17 @@ export default function CustomerView() {
   const [houseNumber, setHouseNumber] = useState("");
   const [complement, setComplement] = useState("");
   const [selectedNeighborhoodId, setSelectedNeighborhoodId] = useState("");
+  const [isNeighborhoodSelectOpen, setIsNeighborhoodSelectOpen] = useState(false);
   const [customNeighborhood, setCustomNeighborhood] = useState("");
   const [orderNotes, setOrderNotes] = useState("");
   const [payment, setPayment] = useState("PIX");
   const [changeFor, setChangeFor] = useState("");
+  const [orderModality, setOrderModality] = useState<'DELIVERY_APP' | 'TAKEAWAY' | 'SALON'>('DELIVERY_APP');
+  const [customerTable, setCustomerTable] = useState("");
+
+  const [couponCode, setCouponCode] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<{code: string, discountValue: number, description: string} | null>(null);
+  const [isValidatingCoupon, setIsValidatingCoupon] = useState(false);
 
   const highlightPhrases = [
     "O melhor de Manaus está aqui.",
@@ -109,14 +124,17 @@ export default function CustomerView() {
   const subtotal = cart.reduce((acc, item) => acc + (item.product.price * item.quantity), 0);
   
   let deliveryFee = 0;
-  if (selectedNeighborhoodId === "OTHER") {
-    deliveryFee = settings.defaultDeliveryFee;
-  } else if (selectedNeighborhoodId) {
-    const n = settings.neighborhoods.find(x => x.id === selectedNeighborhoodId);
-    if (n) deliveryFee = n.fee;
+  if (orderModality === 'DELIVERY_APP') {
+    if (selectedNeighborhoodId === "OTHER") {
+      deliveryFee = settings.defaultDeliveryFee;
+    } else if (selectedNeighborhoodId) {
+      const n = settings.neighborhoods.find(x => x.id === selectedNeighborhoodId);
+      if (n) deliveryFee = n.fee;
+    }
   }
 
-  const total = subtotal + deliveryFee;
+  const discount = appliedCoupon ? appliedCoupon.discountValue : 0;
+  const total = Math.max(0, subtotal + deliveryFee - discount);
   const trackedOrder = trackingOrderId ? orders.find(o => o.id === trackingOrderId) : null;
 
   // Lógica de Funcionamento
@@ -140,6 +158,26 @@ export default function CustomerView() {
   };
 
   const storeOpen = isStoreOpen();
+
+  const handleApplyCoupon = async () => {
+    if (!couponCode.trim()) return;
+    setIsValidatingCoupon(true);
+    // Use the tenant ID from session
+    const res = await validateCoupon(publicTenantId || '', couponCode, subtotal);
+    if (res.success) {
+      setAppliedCoupon(res.data);
+      showToast(`Cupom aplicado! ${res.data.description}`);
+    } else {
+      setAppliedCoupon(null);
+      showToast(res.error || "Cupom inválido", true);
+    }
+    setIsValidatingCoupon(false);
+  };
+  
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponCode("");
+  };
 
   // Cart Actions
   const addToCart = (product: Product) => {
@@ -167,33 +205,46 @@ export default function CustomerView() {
   const handleFinishOrder = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!storeOpen) { showToast("Desculpe, não estamos aceitando pedidos agora pois o estabelecimento está fechado."); return; }
-    if (!customerName || !customerPhone || !street || !houseNumber || !selectedNeighborhoodId || cart.length === 0) return;
-    if (selectedNeighborhoodId === 'OTHER' && !customNeighborhood) return;
+    if (!customerName || !customerPhone || cart.length === 0) return;
     
-    // Validação básica do telefone (pelo menos 10 digitos)
     const phoneDigits = customerPhone.replace(/\D/g, '');
     if (phoneDigits.length < 10) { showToast("Por favor, insira um telefone válido com DDD."); return; }
 
-    const fullAddress = `${street}, ${houseNumber}${complement ? ' - ' + complement : ''} - Bairro: ${selectedNeighborhoodId === 'OTHER' ? customNeighborhood + ' (Não Listado)' : settings.neighborhoods.find(x=>x.id === selectedNeighborhoodId)?.name}`;
+    if (orderModality === 'DELIVERY_APP') {
+      if (!street || !houseNumber || !selectedNeighborhoodId) { showToast("Preencha o endereço completo."); return; }
+      if (selectedNeighborhoodId === 'OTHER' && !customNeighborhood) { showToast("Preencha o nome do bairro."); return; }
+      if (selectedNeighborhoodId !== 'OTHER' && !settings.neighborhoods.find(x => x.id === selectedNeighborhoodId)) {
+        showToast("Por favor, selecione seu bairro novamente.");
+        setSelectedNeighborhoodId("");
+        return;
+      }
+    } else if (orderModality === 'SALON') {
+      if (!customerTable) { showToast("Por favor, insira o número da mesa."); return; }
+    }
+
+    const fullAddress = orderModality === 'DELIVERY_APP' 
+      ? `${street}, ${houseNumber}${complement ? ' - ' + complement : ''} - Bairro: ${selectedNeighborhoodId === 'OTHER' ? customNeighborhood : settings.neighborhoods.find(x=>x.id === selectedNeighborhoodId)?.name}`
+      : undefined;
 
     const newOrder: Order = {
       id: `app-${Math.random().toString(36).substr(2, 8)}`,
       orderNumber: 5000 + Math.floor(Math.random() * 900),
       status: 'PENDING',
-      origin: 'DELIVERY_APP',
-      customerName: `${customerName} (${customerPhone})`,
+      origin: orderModality,
+      customerName: customerName,
       phone: customerPhone,
       address: fullAddress,
-      paymentMethod: payment === 'PIX' ? 'ONLINE_PAID' : payment === 'CREDIT_CARD' ? 'CREDIT_CARD' : 'CASH',
+      tableNumber: orderModality === 'SALON' ? customerTable : undefined,
+      paymentMethod: payment === 'PIX' ? 'PIX' : payment === 'CREDIT_CARD' ? 'CREDIT_CARD' : payment === 'DEBIT_CARD' ? 'DEBIT_CARD' : 'CASH',
       subtotal,
       deliveryFee,
-      discount: 0,
+      discount,
       total,
       attendantName: "Cardápio Digital",
       createdAt: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute:'2-digit' }),
       timestamp: Date.now(),
       items: cart.map(c => ({ id: Math.random().toString(), name: c.product.name, quantity: c.quantity, price: c.product.price })),
-      notes: (payment === 'CASH' && changeFor ? `Troco para R$ ${changeFor}. ` : '') + (orderNotes || '') || undefined
+      notes: (payment === 'CASH' && changeFor ? `Troco para R$ ${changeFor}. ` : '') + (appliedCoupon ? `[CUPOM: ${appliedCoupon.code}] ` : '') + (orderNotes || '') || undefined
     };
 
     setOrderFlowState('processing');
@@ -217,16 +268,19 @@ export default function CustomerView() {
 
   const cartItemsCount = cart.reduce((a,c) => a + c.quantity, 0);
 
-  const dynamicCategories = activeProducts.map(p => p.category);
-  const categoriesSet = new Set([...defaultCategories, ...dynamicCategories]);
-  const categories = Array.from(categoriesSet);
 
   const getCategoryIcon = (catName: string) => {
     const l = catName.toLowerCase();
     const iconClass = "text-muted-foreground opacity-80 shrink-0";
-    if (l.includes('bebida')) return <Coffee size={14} className={iconClass} />;
-    if (l.includes('sobremesa')) return <Cake size={14} className={iconClass} />;
-    if (l.includes('adicionais')) return <Plus size={14} className={iconClass} />;
+    if (l.includes('bebida') || l.includes('suco') || l.includes('refrigerante') || l.includes('drink')) return <Coffee size={14} className={iconClass} />;
+    if (l.includes('combo') || l.includes('promoc')) return <Package size={14} className={iconClass} />;
+    if (l.includes('pizza')) return <Pizza size={14} className={iconClass} />;
+    if (l.includes('lanche') || l.includes('burger') || l.includes('hamburguer') || l.includes('sanduiche') || l.includes('salgado')) return <Sandwich size={14} className={iconClass} />;
+    if (l.includes('sobremesa') || l.includes('sobrimesa') || l.includes('doce') || l.includes('açai') || l.includes('sorvete')) return <Cake size={14} className={iconClass} />;
+    if (l.includes('salada') || l.includes('fit') || l.includes('vegan') || l.includes('vegetariano')) return <Leaf size={14} className={iconClass} />;
+    if (l.includes('carne') || l.includes('churrasco') || l.includes('espeto')) return <Beef size={14} className={iconClass} />;
+    if (l.includes('porção') || l.includes('porcoes') || l.includes('petisco')) return <Flame size={14} className={iconClass} />;
+    if (l.includes('adicionais') || l.includes('extra') || l.includes('complemento')) return <Plus size={14} className={iconClass} />;
     return <Utensils size={14} className={iconClass} />;
   };
 
@@ -238,7 +292,7 @@ export default function CustomerView() {
   const closeTimeStr = todayConfig && todayConfig.isOpen ? todayConfig.closeTime : '23:59';
 
   return (
-    <div className="h-full bg-background font-sans selection:bg-primary/20 text-foreground flex flex-col overflow-hidden">
+    <div className="h-full bg-background font-sans selection:bg-foreground/ text-foreground flex flex-col overflow-hidden">
       
       {/* ─── HEADER OTIMIZADO PARA MOBILE ─── */}
       <header className="shrink-0 z-30 bg-background/95 backdrop-blur-md border-b border-border/50 shadow-sm">
@@ -272,7 +326,7 @@ export default function CustomerView() {
           <div className="flex items-center gap-2">
             {myOrdersIds.length > 0 && (
               <button onClick={() => setIsMyOrdersOpen(true)} className="flex items-center gap-1.5 bg-card border border-border/60 hover:bg-muted/50 transition-colors px-2.5 sm:px-3 py-1.5 rounded-full shadow-sm shrink-0">
-                <Bike size={14} className="text-primary" />
+                <Bike size={14} className="text-foreground" />
                 <span className="font-bold text-[11px] sm:text-[12px] hidden sm:inline">Meus Pedidos</span>
               </button>
             )}
@@ -283,13 +337,13 @@ export default function CustomerView() {
             >
               <ShoppingBag size={14} className="text-muted-foreground" />
               <span className="font-bold text-[12px]">Meu pedido</span>
-              {cartItemsCount > 0 && <span className="bg-primary text-primary-foreground text-[10px] font-black w-5 h-5 rounded-full flex items-center justify-center">{cartItemsCount}</span>}
+              {cartItemsCount > 0 && <span className="bg-foreground text-background text-[10px] font-black w-5 h-5 rounded-full flex items-center justify-center">{cartItemsCount}</span>}
             </button>
             
             <button onClick={() => setIsCartOpen(true)} className="flex sm:hidden relative shrink-0 w-10 h-10 items-center justify-center">
               <ShoppingBag size={20} className="text-foreground" />
               {cartItemsCount > 0 && (
-                <span className="absolute top-1 right-1 bg-primary text-primary-foreground text-[9px] font-black w-4 h-4 rounded-full flex items-center justify-center border border-background">
+                <span className="absolute top-1 right-1 bg-foreground text-background text-[9px] font-black w-4 h-4 rounded-full flex items-center justify-center border border-background">
                   {cartItemsCount}
                 </span>
               )}
@@ -300,7 +354,7 @@ export default function CustomerView() {
       </header>
 
       {/* ─── HERO BANNER ─── */}
-      <div className="shrink-0 w-full bg-card border-b border-border/50 relative overflow-hidden flex items-center shadow-[0_20px_40px_-15px_rgba(0,0,0,0.05)] min-h-[180px] md:min-h-[220px]">
+      <div className="shrink-0 w-full bg-card border-b border-border/50 relative overflow-hidden flex items-center shadow-[0_20px_40px_-15px_rgba(0,0,0,0.05)] min-h-[140px] md:min-h-[160px]">
         
         {settings.storeBanner && (
            <div className="absolute inset-0 z-0">
@@ -310,19 +364,19 @@ export default function CustomerView() {
         
         <div className="absolute inset-0 z-0 bg-gradient-to-r from-background via-background/90 to-background/30 md:to-transparent"></div>
 
-        <div className="max-w-4xl mx-auto w-full relative z-10 px-5 md:px-6 py-8 flex flex-col items-start justify-center">
+        <div className="max-w-4xl mx-auto w-full relative z-10 px-5 md:px-6 py-4 md:py-5 flex flex-col items-start justify-center">
           
-          <div className="inline-flex items-center gap-1.5 border border-border/60 bg-background/50 backdrop-blur-md px-2.5 py-1 rounded-full mb-3 md:mb-4">
-            <Heart size={10} className="text-primary fill-primary" />
+          <div className="inline-flex items-center gap-1.5 border border-border/60 bg-background/50 backdrop-blur-md px-2.5 py-1 rounded-full mb-2 md:mb-3">
+            <Heart size={10} className="text-foreground fill-foreground" />
             <span className="text-[9px] md:text-[10px] font-bold uppercase tracking-wider text-foreground">Sinta o Sabor</span>
           </div>
           
-          <h2 className="text-[28px] md:text-[40px] font-black text-foreground leading-[1.05] tracking-tight mb-2 md:mb-3">
+          <h2 className="text-[24px] md:text-[32px] font-black text-foreground leading-[1.05] tracking-tight mb-1 md:mb-2">
             FAÇA SEU<br/>
-            <span className="text-primary">PEDIDO</span>
+            <span className="text-foreground">PEDIDO</span>
           </h2>
           
-          <div className="h-[36px] md:h-[42px] flex items-start mb-1 md:mb-2 w-full max-w-[240px] md:max-w-[340px]">
+          <div className="min-h-[36px] md:min-h-[42px] flex items-start mb-1 md:mb-2 w-full max-w-[240px] md:max-w-[340px]">
             <AnimatePresence mode="wait">
               <motion.p 
                 key={currentPhraseIdx}
@@ -330,65 +384,56 @@ export default function CustomerView() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -5 }}
                 transition={{ duration: 0.3, ease: "easeOut" }}
-                className="text-muted-foreground text-[12px] md:text-[14px] font-medium leading-snug md:leading-relaxed"
+                className="text-muted-foreground text-[11px] md:text-[13px] font-medium leading-snug md:leading-relaxed"
               >
                 {highlightPhrases[currentPhraseIdx]}
               </motion.p>
             </AnimatePresence>
           </div>
-
-          <div className="flex flex-row flex-wrap gap-3 md:gap-6 mt-1">
-            <div className="flex items-center gap-1.5">
-              <Award size={14} className="text-primary shrink-0" />
-              <span className="text-[10px] md:text-[11px] font-bold leading-tight text-foreground">Ingredientes de qualidade</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <Flame size={14} className="text-primary shrink-0" />
-              <span className="text-[10px] md:text-[11px] font-bold leading-tight text-foreground">Preparo Artesanal</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <Heart size={14} className="text-primary shrink-0" />
-              <span className="text-[10px] md:text-[11px] font-bold leading-tight text-foreground">Feito com Amor</span>
-            </div>
-          </div>
         </div>
       </div>
 
       {/* ─── NAVEGAÇÃO DE CATEGORIAS ─── */}
-      <div className="shrink-0 z-20 bg-background/95 backdrop-blur-md border-b border-border/50 py-3 md:py-4 shadow-sm">
+      <div className="sticky top-0 z-20 bg-background/95 backdrop-blur-md border-b border-border/50 py-3 md:py-4 shadow-sm">
         <div className="max-w-4xl mx-auto px-4">
           <div className="flex gap-2 md:gap-3 overflow-x-auto scrollbar-hide pb-1 -mx-4 px-4 sm:mx-0 sm:px-0">
-            {categories.map(cat => (
-              <motion.button
-                whileTap={{ scale: 0.95 }}
-                key={cat}
-                onClick={() => setActiveCategory(cat)}
-                className={cn(
-                  "flex items-center gap-1.5 px-4 py-2 rounded-xl text-[12px] md:text-[13px] font-bold whitespace-nowrap transition-colors duration-300 shrink-0 relative",
-                  activeCategory === cat 
-                    ? "text-primary-foreground shadow-md" 
-                    : "bg-card border border-border/60 text-muted-foreground hover:bg-muted/50"
-                )}
-              >
-                {activeCategory === cat && (
-                  <motion.div layoutId="activeCategoryBg" className="absolute inset-0 bg-primary rounded-xl z-[-1]" />
-                )}
-                {getCategoryIcon(cat)}
-                {cat}
-              </motion.button>
-            ))}
+            {(() => {
+              const categorizedNames = activeCategories.map(c => c.name);
+              const hasUncategorized = activeProducts.some(p => !categorizedNames.includes(p.category));
+              const displayCategories = [...categorizedNames, ...(hasUncategorized ? ["Sem Categoria"] : [])];
+
+              return displayCategories.map(catName => (
+                <motion.button
+                  whileTap={{ scale: 0.95 }}
+                  key={catName}
+                  onClick={() => setActiveCategory(catName)}
+                  className={cn(
+                    "flex items-center gap-1.5 px-4 py-2 rounded-xl text-[12px] md:text-[13px] font-bold whitespace-nowrap transition-colors duration-300 shrink-0 relative",
+                    activeCategory === catName 
+                      ? "text-background shadow-md" 
+                      : "bg-card border border-border/60 text-muted-foreground hover:bg-muted/50"
+                  )}
+                >
+                  {activeCategory === catName && (
+                    <motion.div layoutId="activeCategoryBg" className="absolute inset-0 bg-foreground rounded-xl z-[-1]" />
+                  )}
+                  {getCategoryIcon(catName)}
+                  {catName}
+                </motion.button>
+              ));
+            })()}
           </div>
         </div>
       </div>
 
       {/* ─── ÁREA ROLÁVEL (PRODUTOS) ─── */}
       <div className={cn("flex-1 overflow-y-auto scroll-smooth", cartItemsCount > 0 ? "pb-24 sm:pb-4" : "pb-4")}>
-        <main className="max-w-4xl mx-auto w-full px-4 mt-6 md:mt-8 pt-2 pb-6">
+        <main className="max-w-4xl mx-auto w-full px-4 mt-3 md:mt-4 pt-1 pb-6">
           
           <div className="mb-5 md:mb-6 relative">
           <div className="flex items-center gap-3 relative z-10">
             <div className="w-8 h-8 md:w-10 md:h-10 rounded-full bg-card border border-border/50 flex items-center justify-center shadow-sm shrink-0">
-              <ChefHat size={16} className="text-primary md:w-[20px] md:h-[20px]" />
+              <ChefHat size={16} className="text-foreground md:w-[20px] md:h-[20px]" />
             </div>
             <div>
               <h2 className="text-[18px] md:text-xl font-black text-foreground tracking-tight">{activeCategory}</h2>
@@ -408,7 +453,12 @@ export default function CustomerView() {
             transition={{ duration: 0.2, ease: "easeOut" }}
             className="space-y-3 md:space-y-4"
           >
-            {activeProducts.filter(p => p.category === activeCategory).map((product, idx) => {
+            {activeProducts.filter(p => {
+              const categorizedNames = activeCategories.map(c => c.name);
+              return activeCategory === "Sem Categoria" 
+                ? !categorizedNames.includes(p.category) 
+                : p.category === activeCategory;
+            }).map((product, idx) => {
             const inCart = cart.find(i => i.product.id === product.id);
             
             return (
@@ -424,7 +474,7 @@ export default function CustomerView() {
                   
                   {/* Efeitos de Luz Premium */}
                   <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[70%] h-[1px] bg-gradient-to-r from-transparent via-white/20 to-transparent z-10" />
-                  <div className="absolute -right-8 -top-8 size-32 bg-gradient-to-bl from-primary/[0.06] via-primary/[0.02] to-transparent rounded-full blur-2xl group-hover:from-primary/[0.12] group-hover:via-primary/[0.04] transition-all duration-700 pointer-events-none" />
+                  <div className="absolute -right-8 -top-8 size-32 bg-gradient-to-bl from-foreground/5 via-foreground/5 to-transparent rounded-full blur-2xl group-hover:from-foreground/10 group-hover:via-foreground/10 transition-all duration-700 pointer-events-none" />
                   <div className="absolute inset-0 bg-gradient-to-br from-white/[0.02] via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-700 pointer-events-none" />
 
                   {/* Imagem */}
@@ -445,8 +495,8 @@ export default function CustomerView() {
                     <div>
                       {idx === 0 && (
                         <div className="mb-1">
-                          <span className="inline-flex bg-primary/10 border border-primary/20 text-primary text-[8px] sm:text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full items-center gap-1">
-                            <Star size={8} className="fill-primary" /> MAIS PEDIDO
+                          <span className="inline-flex bg-foreground/ border border-foreground/ text-foreground text-[8px] sm:text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full items-center gap-1">
+                            <Star size={8} className="fill-foreground" /> MAIS PEDIDO
                           </span>
                         </div>
                       )}
@@ -469,16 +519,16 @@ export default function CustomerView() {
                               {inCart.quantity === 1 ? <Trash2 size={12} className="text-rose-500" /> : <Minus size={12}/>}
                             </motion.button>
                             <span className="text-[12px] sm:text-[13px] font-bold w-5 sm:w-6 text-center text-foreground">{inCart.quantity}</span>
-                            <motion.button whileTap={{ scale: 0.85 }} onClick={() => updateQuantity(product.id, 1)} className="w-6 sm:w-8 h-full flex items-center justify-center text-primary hover:bg-primary/10 rounded-md transition-colors"><Plus size={12}/></motion.button>
+                            <motion.button whileTap={{ scale: 0.85 }} onClick={() => updateQuantity(product.id, 1)} className="w-6 sm:w-8 h-full flex items-center justify-center text-foreground hover:bg-foreground/ rounded-md transition-colors"><Plus size={12}/></motion.button>
                           </div>
                         ) : (
                           <motion.button 
                             whileHover={{ scale: 1.02 }} 
                             whileTap={{ scale: 0.95 }}
                             onClick={() => addToCart(product)} 
-                            className="h-7 sm:h-8 px-3 sm:px-4 bg-primary text-primary-foreground rounded-lg font-bold text-[11px] sm:text-[12px] flex items-center gap-1.5 shadow-sm whitespace-nowrap"
+                            className="h-7 sm:h-8 px-3 sm:px-4 bg-foreground text-background rounded-lg font-bold text-[11px] sm:text-[12px] flex items-center gap-1.5 shadow-sm whitespace-nowrap"
                           >
-                            <Plus size={12} strokeWidth={2.5} /> <span className="hidden sm:inline">Adicionar</span><span className="inline sm:hidden">Add</span>
+                            <Plus size={12} strokeWidth={2.5} /> <span>Adicionar</span>
                           </motion.button>
                         )}
                       </div>
@@ -503,29 +553,6 @@ export default function CustomerView() {
 
       </div>
 
-      {/* ─── FOOTER FIXO (NÃO ROLA) ─── */}
-      <footer className="shrink-0 max-w-4xl mx-auto w-full px-4 mt-1 pb-4 bg-background z-20 shadow-[0_-10px_30px_rgba(0,0,0,0.2)]">
-        <div className="flex justify-center items-center gap-8 md:gap-16 py-3 border-t border-border/50">
-          <div className="flex items-center gap-2">
-             <Lock size={18} className="text-primary shrink-0" />
-             <div>
-               <h5 className="font-bold text-[11px] text-foreground leading-tight">Pagamento Seguro</h5>
-               <p className="text-[10px] font-medium text-muted-foreground mt-0.5 leading-tight">Dados protegidos</p>
-             </div>
-          </div>
-
-          <div className="flex flex-col items-end">
-             <span className="text-[8px] font-bold uppercase tracking-widest text-muted-foreground mb-1 leading-none opacity-60">Powered by</span>
-             <div className="flex items-center text-foreground">
-               <img src="/logo.png" alt="Logo" className="w-8 h-8 object-contain scale-[1.6] -mr-1.5" />
-               <span className="font-black text-[14px] tracking-tight leading-none z-10">
-                 <span className="text-blue-600">Gestor</span>
-                 <span className="text-zinc-400">Jet</span>
-               </span>
-             </div>
-          </div>
-        </div>
-      </footer>
 
       {/* ─── FAB CARRINHO (MOBILE ESSENCIAL) ─── */}
       <AnimatePresence>
@@ -540,7 +567,7 @@ export default function CustomerView() {
           >
             <button 
               onClick={() => setIsCartOpen(true)} 
-              className="w-full bg-primary text-primary-foreground p-3.5 rounded-2xl font-bold flex items-center justify-between shadow-[0_8px_25px_rgba(0,0,0,0.35)] active:scale-95 transition-transform"
+              className="w-full bg-foreground text-background p-3.5 rounded-2xl font-bold flex items-center justify-between shadow-[0_8px_25px_rgba(0,0,0,0.35)] active:scale-95 transition-transform"
             >
               <div className="flex items-center gap-3">
                 <div className="bg-background/20 w-8 h-8 rounded-full flex items-center justify-center text-[13px] font-black">
@@ -595,7 +622,7 @@ export default function CustomerView() {
                       {item.quantity === 1 ? <Trash2 size={12} className="text-rose-500" /> : <Minus size={12}/>}
                     </button>
                     <span className="text-[12px] font-bold w-4 text-center text-foreground">{item.quantity}</span>
-                    <button onClick={() => updateQuantity(item.product.id, 1)} className="w-6 h-6 flex items-center justify-center bg-primary text-primary-foreground rounded-full shadow-sm hover:scale-105 transition-transform"><Plus size={12}/></button>
+                    <button onClick={() => updateQuantity(item.product.id, 1)} className="w-6 h-6 flex items-center justify-center bg-foreground text-background rounded-full shadow-sm hover:scale-105 transition-transform"><Plus size={12}/></button>
                   </div>
                 </div>
               ))}
@@ -634,56 +661,114 @@ export default function CustomerView() {
             <form onSubmit={handleFinishOrder} className="flex-1 overflow-y-auto px-4 py-5 space-y-5">
               
               <section className="bg-card border border-border/60 rounded-2xl p-4 shadow-sm">
-                <h4 className="font-bold text-[13px] flex items-center gap-2 text-foreground mb-3"><User size={14} className="text-primary"/> Dados Pessoais</h4>
+                <h4 className="font-bold text-[13px] flex items-center gap-2 text-foreground mb-3"><User size={14} className="text-foreground"/> Dados Pessoais</h4>
                 <div className="space-y-3">
-                  <input type="text" required value={customerName} onChange={e => setCustomerName(e.target.value)} placeholder="Seu nome completo" className="w-full bg-background border border-border/60 rounded-xl px-4 py-3 text-[13px] font-medium focus:border-primary transition-colors outline-none" />
-                  <input type="tel" required value={customerPhone} onChange={e => setCustomerPhone(e.target.value)} placeholder="Celular / WhatsApp" className="w-full bg-background border border-border/60 rounded-xl px-4 py-3 text-[13px] font-medium focus:border-primary transition-colors outline-none" />
+                  <input type="text" required value={customerName} onChange={e => setCustomerName(e.target.value)} placeholder="Seu nome completo" className="w-full bg-background border border-border/60 rounded-xl px-4 py-3 text-[13px] font-medium focus:border-foreground transition-colors outline-none" />
+                  <input type="tel" required value={customerPhone} onChange={e => setCustomerPhone(e.target.value)} placeholder="Celular / WhatsApp" className="w-full bg-background border border-border/60 rounded-xl px-4 py-3 text-[13px] font-medium focus:border-foreground transition-colors outline-none" />
                 </div>
               </section>
 
               <section className="bg-card border border-border/60 rounded-2xl p-4 shadow-sm">
-                <h4 className="font-bold text-[13px] flex items-center gap-2 text-foreground mb-3"><MapPin size={14} className="text-primary"/> Local de Entrega</h4>
-                <div className="space-y-3">
-                  <div className="relative">
-                    <select 
-                      value={selectedNeighborhoodId}
-                      onChange={(e) => setSelectedNeighborhoodId(e.target.value)}
-                      required
-                      className="w-full bg-background border border-border/60 rounded-xl px-4 py-3 text-[13px] font-medium focus:border-primary appearance-none text-foreground outline-none"
-                    >
-                      <option value="" disabled>Qual o seu bairro?</option>
-                      {settings.neighborhoods.map(n => (
-                        <option key={n.id} value={n.id}>{n.name} (Taxa: R$ {n.fee.toFixed(2)})</option>
-                      ))}
-                      <option value="OTHER">Outro (Não listado) (Taxa: R$ {settings.defaultDeliveryFee.toFixed(2)})</option>
-                    </select>
-                    <ChevronRight size={16} className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground rotate-90 pointer-events-none" />
-                  </div>
-
-                  {selectedNeighborhoodId === "OTHER" && (
-                    <motion.input initial={{ opacity:0, height:0 }} animate={{ opacity:1, height:'auto' }}
-                      type="text" required value={customNeighborhood} onChange={e => setCustomNeighborhood(e.target.value)}
-                      placeholder="Digite o nome do seu bairro" 
-                      className="w-full bg-background border border-border/60 rounded-xl px-4 py-3 text-[13px] font-medium focus:border-primary outline-none"
-                    />
-                  )}
-
-                  <input type="text" required value={street} onChange={e => setStreet(e.target.value)} placeholder="Rua / Avenida" className="w-full bg-background border border-border/60 rounded-xl px-4 py-3 text-[13px] font-medium focus:border-primary outline-none" />
-                  
-                  <div className="flex gap-2">
-                    <input type="text" required value={houseNumber} onChange={e => setHouseNumber(e.target.value)} placeholder="Nº" className="w-[35%] bg-background border border-border/60 rounded-xl px-4 py-3 text-[13px] font-medium focus:border-primary outline-none" />
-                    <input type="text" value={complement} onChange={e => setComplement(e.target.value)} placeholder="Complemento" className="w-[65%] bg-background border border-border/60 rounded-xl px-4 py-3 text-[13px] font-medium focus:border-primary outline-none" />
-                  </div>
+                <h4 className="font-bold text-[13px] flex items-center gap-2 text-foreground mb-3"><MapPin size={14} className="text-foreground"/> Modalidade do Pedido</h4>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { key: 'DELIVERY_APP', icon: Bike, label: 'Entrega' }, 
+                    { key: 'TAKEAWAY', icon: Store, label: 'Retirada' }, 
+                    { key: 'SALON', icon: Utensils, label: 'No Local' }
+                  ].map(m => (
+                    <div key={m.key} onClick={() => setOrderModality(m.key as any)} className={cn(
+                      "border-2 rounded-xl p-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95",
+                      orderModality === m.key ? "border-foreground bg-foreground/ text-foreground" : "border-border/60 text-muted-foreground hover:border-border"
+                    )}>
+                      <m.icon size={20} strokeWidth={2.5} />
+                      <span className="font-bold text-[10px] sm:text-[11px] text-center leading-tight">{m.label}</span>
+                    </div>
+                  ))}
                 </div>
               </section>
 
+              <AnimatePresence mode="wait">
+                {orderModality === 'DELIVERY_APP' && (
+                  <motion.section key="delivery" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="bg-card border border-border/60 rounded-2xl p-4 shadow-sm overflow-hidden">
+                    <h4 className="font-bold text-[13px] flex items-center gap-2 text-foreground mb-3"><MapPin size={14} className="text-foreground"/> Local de Entrega</h4>
+                    <div className="space-y-3">
+                      <div className="relative">
+                        <div 
+                          onClick={() => setIsNeighborhoodSelectOpen(!isNeighborhoodSelectOpen)}
+                          className="w-full bg-background border border-border/60 rounded-xl px-4 py-3 text-[13px] font-medium focus:border-foreground flex items-center justify-between cursor-pointer text-foreground outline-none"
+                        >
+                          <span className={!selectedNeighborhoodId ? "text-muted-foreground" : "text-foreground"}>
+                            {selectedNeighborhoodId === "OTHER" 
+                              ? "Nenhuma das opções" 
+                              : settings.neighborhoods.find(n => n.id === selectedNeighborhoodId)?.name || "Qual o seu bairro?"}
+                          </span>
+                          <ChevronRight size={16} className={cn("text-muted-foreground transition-transform duration-200", isNeighborhoodSelectOpen ? "-rotate-90" : "rotate-90")} />
+                        </div>
+
+                        <AnimatePresence>
+                          {isNeighborhoodSelectOpen && (
+                            <>
+                              <div className="fixed inset-0 z-40" onClick={() => setIsNeighborhoodSelectOpen(false)}></div>
+                              <motion.div 
+                                initial={{ opacity: 0, y: -10 }} 
+                                animate={{ opacity: 1, y: 0 }} 
+                                exit={{ opacity: 0, y: -10 }}
+                                className="absolute top-full mt-2 left-0 w-full bg-card border border-border/60 rounded-xl shadow-lg z-50 overflow-hidden max-h-60 overflow-y-auto"
+                              >
+                                {settings.neighborhoods.map(n => (
+                                  <div 
+                                    key={n.id}
+                                    onClick={() => { setSelectedNeighborhoodId(n.id); setIsNeighborhoodSelectOpen(false); }}
+                                    className="px-4 py-3 text-[13px] font-medium text-foreground hover:bg-muted/50 cursor-pointer border-b border-border/30 last:border-0"
+                                  >
+                                    {n.name}
+                                  </div>
+                                ))}
+                                <div 
+                                  onClick={() => { setSelectedNeighborhoodId("OTHER"); setIsNeighborhoodSelectOpen(false); }}
+                                  className="px-4 py-3 text-[13px] font-medium text-foreground hover:bg-muted/50 cursor-pointer border-t border-border/60 bg-muted/20"
+                                >
+                                  Nenhuma das opções
+                                </div>
+                              </motion.div>
+                            </>
+                          )}
+                        </AnimatePresence>
+                      </div>
+
+                      {selectedNeighborhoodId === "OTHER" && (
+                        <motion.input initial={{ opacity:0, height:0 }} animate={{ opacity:1, height:'auto' }}
+                          type="text" required={orderModality === 'DELIVERY_APP'} value={customNeighborhood} onChange={e => setCustomNeighborhood(e.target.value)}
+                          placeholder="Digite o nome do seu bairro" 
+                          className="w-full bg-background border border-border/60 rounded-xl px-4 py-3 text-[13px] font-medium focus:border-foreground outline-none"
+                        />
+                      )}
+
+                      <input type="text" required={orderModality === 'DELIVERY_APP'} value={street} onChange={e => setStreet(e.target.value)} placeholder="Rua / Avenida" className="w-full bg-background border border-border/60 rounded-xl px-4 py-3 text-[13px] font-medium focus:border-foreground outline-none" />
+                      
+                      <div className="flex gap-2">
+                        <input type="text" required={orderModality === 'DELIVERY_APP'} value={houseNumber} onChange={e => setHouseNumber(e.target.value)} placeholder="Nº" className="w-[35%] bg-background border border-border/60 rounded-xl px-4 py-3 text-[13px] font-medium focus:border-foreground outline-none" />
+                        <input type="text" value={complement} onChange={e => setComplement(e.target.value)} placeholder="Complemento" className="w-[65%] bg-background border border-border/60 rounded-xl px-4 py-3 text-[13px] font-medium focus:border-foreground outline-none" />
+                      </div>
+                    </div>
+                  </motion.section>
+                )}
+
+                {orderModality === 'SALON' && (
+                  <motion.section key="salon" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="bg-card border border-border/60 rounded-2xl p-4 shadow-sm overflow-hidden">
+                    <h4 className="font-bold text-[13px] flex items-center gap-2 text-foreground mb-3"><Utensils size={14} className="text-foreground"/> Em qual mesa você está?</h4>
+                    <input type="text" required={orderModality === 'SALON'} value={customerTable} onChange={e => setCustomerTable(e.target.value)} placeholder="Número da Mesa" className="w-full bg-background border border-border/60 rounded-xl px-4 py-3 text-[13px] font-medium focus:border-foreground transition-colors outline-none" />
+                  </motion.section>
+                )}
+              </AnimatePresence>
+
               <section className="bg-card border border-border/60 rounded-2xl p-4 shadow-sm">
-                <h4 className="font-bold text-[13px] flex items-center gap-2 text-foreground mb-3"><CreditCard size={14} className="text-primary"/> Pagamento</h4>
+                <h4 className="font-bold text-[13px] flex items-center gap-2 text-foreground mb-3"><CreditCard size={14} className="text-foreground"/> Pagamento</h4>
                 <div className="grid grid-cols-3 gap-2">
                   {[{ key: 'PIX', icon: Smartphone, label: 'PIX' }, { key: 'CASH', icon: Banknote, label: 'Dinheiro' }, { key: 'CREDIT_CARD', icon: CreditCard, label: 'Cartão' }].map(m => (
                     <div key={m.key} onClick={() => setPayment(m.key)} className={cn(
                       "border-2 rounded-xl p-3 flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95",
-                      payment === m.key ? "border-primary bg-primary/5 text-primary" : "border-border/60 text-muted-foreground hover:border-border"
+                      payment === m.key ? "border-foreground bg-foreground/ text-foreground" : "border-border/60 text-muted-foreground hover:border-border"
                     )}>
                       <m.icon size={20} strokeWidth={2.5} />
                       <span className="font-bold text-[10px] sm:text-[11px] text-center leading-tight">{m.label}</span>
@@ -697,7 +782,7 @@ export default function CustomerView() {
                       <input 
                         type="text" value={changeFor} onChange={e => setChangeFor(e.target.value)}
                         placeholder="Troco para quanto? (Ex: 100)" 
-                        className="w-full bg-background border border-border/80 rounded-xl px-4 py-3 text-[13px] font-medium focus:border-primary outline-none"
+                        className="w-full bg-background border border-border/80 rounded-xl px-4 py-3 text-[13px] font-medium focus:border-foreground outline-none"
                       />
                     </motion.div>
                   )}
@@ -732,7 +817,7 @@ export default function CustomerView() {
                                 showToast("Erro ao copiar chave.", true);
                               }
                             }}
-                            className="bg-primary text-primary-foreground hover:bg-primary/90 px-4 py-2.5 sm:py-2 rounded-lg font-bold text-xs transition-colors shrink-0 whitespace-nowrap"
+                            className="bg-foreground text-background hover:bg-foreground/ px-4 py-2.5 sm:py-2 rounded-lg font-bold text-xs transition-colors shrink-0 whitespace-nowrap"
                           >
                             Copiar Chave Pix
                           </button>
@@ -744,7 +829,29 @@ export default function CustomerView() {
               </section>
 
               <section className="bg-card border border-border/60 rounded-2xl p-4 shadow-sm">
-                 <textarea rows={2} value={orderNotes} onChange={e => setOrderNotes(e.target.value)} placeholder="Observações (Opcional)" className="w-full bg-background border border-border/60 rounded-xl px-4 py-3 text-[13px] font-medium focus:border-primary outline-none resize-none" />
+                 <h4 className="font-bold text-[13px] flex items-center gap-2 text-foreground mb-3"><Tag size={14} className="text-foreground"/> Cupom de Desconto</h4>
+                 {!appliedCoupon ? (
+                   <div className="flex gap-2">
+                     <input type="text" value={couponCode} onChange={e => setCouponCode(e.target.value.toUpperCase())} placeholder="Ex: PROMO20" className="flex-1 bg-background border border-border/60 rounded-xl px-4 py-3 text-[13px] font-bold focus:border-foreground outline-none uppercase" />
+                     <button type="button" onClick={handleApplyCoupon} disabled={isValidatingCoupon || !couponCode.trim()} className="bg-foreground text-background px-4 py-3 rounded-xl font-bold text-[13px] disabled:opacity-50">
+                       {isValidatingCoupon ? '...' : 'Aplicar'}
+                     </button>
+                   </div>
+                 ) : (
+                   <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-3 flex items-center justify-between">
+                     <div>
+                       <span className="text-[12px] font-black text-emerald-600 block">{appliedCoupon.code}</span>
+                       <span className="text-[11px] font-medium text-emerald-600/80">{appliedCoupon.description}</span>
+                     </div>
+                     <button type="button" onClick={handleRemoveCoupon} className="p-2 text-emerald-600 hover:bg-emerald-500/10 rounded-lg">
+                       <X size={16} />
+                     </button>
+                   </div>
+                 )}
+              </section>
+
+              <section className="bg-card border border-border/60 rounded-2xl p-4 shadow-sm">
+                 <textarea rows={2} value={orderNotes} onChange={e => setOrderNotes(e.target.value)} placeholder="Observações (Opcional)" className="w-full bg-background border border-border/60 rounded-xl px-4 py-3 text-[13px] font-medium focus:border-foreground outline-none resize-none" />
               </section>
             </form>
             
@@ -752,9 +859,12 @@ export default function CustomerView() {
               <div className="space-y-1 mb-3 px-1">
                 <div className="flex justify-between text-[12px] font-bold text-muted-foreground"><span>Subtotal ({cartItemsCount} itens)</span><span className="text-foreground">R$ {subtotal.toFixed(2)}</span></div>
                 <div className="flex justify-between text-[12px] font-bold text-muted-foreground"><span>Taxa de Entrega</span><span className="text-foreground">R$ {deliveryFee.toFixed(2)}</span></div>
-                <div className="flex justify-between font-black text-[18px] text-foreground pt-2 mt-1 border-t border-border/50"><span>Total</span><span className="text-primary">R$ {total.toFixed(2)}</span></div>
+                {appliedCoupon && (
+                  <div className="flex justify-between text-[12px] font-bold text-emerald-500"><span>Desconto ({appliedCoupon.code})</span><span>- R$ {appliedCoupon.discountValue.toFixed(2)}</span></div>
+                )}
+                <div className="flex justify-between font-black text-[18px] text-foreground pt-2 mt-1 border-t border-border/50"><span>Total</span><span className="text-foreground">R$ {total.toFixed(2)}</span></div>
               </div>
-              <button onClick={handleFinishOrder} className="w-full bg-primary text-primary-foreground p-3.5 rounded-xl font-extrabold flex items-center justify-center text-[15px] shadow-lg active:scale-95 transition-transform">
+              <button onClick={handleFinishOrder} className="w-full bg-foreground text-background p-3.5 rounded-xl font-extrabold flex items-center justify-center text-[15px] shadow-lg active:scale-95 transition-transform">
                 Confirmar Pedido
               </button>
             </div>
@@ -828,8 +938,8 @@ export default function CustomerView() {
                 const o = orders.find(x => x.id === id);
                 if (!o) return null;
                 const statusColor = o.status === 'COMPLETED' ? 'text-emerald-500 bg-emerald-500/10' : 
-                                    o.status === 'READY' ? 'text-blue-500 bg-blue-500/10' : 
-                                    o.status === 'PREPARING' ? 'text-orange-500 bg-orange-500/10' : 'text-primary bg-primary/10';
+                                    o.status === 'READY' ? 'text-foreground bg-foreground/10' : 
+                                    o.status === 'PREPARING' ? 'text-orange-500 bg-orange-500/10' : 'text-foreground bg-foreground/';
                 
                 return (
                   <div key={id} onClick={() => { setTrackingOrderId(id); setIsMyOrdersOpen(false); }} className="bg-card border border-border/60 rounded-2xl p-4 shadow-sm active:scale-95 transition-transform cursor-pointer flex items-center justify-between">
@@ -838,7 +948,7 @@ export default function CustomerView() {
                          <h4 className="font-extrabold text-[15px] text-foreground">Pedido #{o.orderNumber}</h4>
                        </div>
                        <span className={cn("inline-flex px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider", statusColor)}>
-                         {o.status === 'PENDING' ? 'Recebido' : o.status === 'PREPARING' ? 'Em Preparo' : o.status === 'READY' ? 'Saiu para Entrega' : 'Entregue'}
+                         {o.status === 'PENDING' ? 'Recebido' : o.status === 'PREPARING' ? 'Em Preparo' : o.status === 'READY' ? (['DELIVERY_APP', 'DELIVERY_MANUAL', 'DELIVERY_IFOOD', 'DELIVERY_WHATSAPP'].includes(o.origin) ? 'Saiu para Entrega' : 'Pronto') : (['DELIVERY_APP', 'DELIVERY_MANUAL', 'DELIVERY_IFOOD', 'DELIVERY_WHATSAPP'].includes(o.origin) ? 'Entregue' : 'Finalizado')}
                        </span>
                     </div>
                     <div className="w-8 h-8 bg-muted rounded-full flex items-center justify-center">
@@ -872,6 +982,7 @@ export default function CustomerView() {
                  const isPreparing = s === 'PREPARING' || s === 'READY' || s === 'COMPLETED';
                  const isReady = s === 'READY' || s === 'COMPLETED';
                  const isCompleted = s === 'COMPLETED';
+                 const isDelivery = ['DELIVERY_APP', 'DELIVERY_MANUAL', 'DELIVERY_IFOOD', 'DELIVERY_WHATSAPP'].includes(trackedOrder.origin);
                  
                  let statusTitle = "Pedido Recebido";
                  let StatusIcon = Clock;
@@ -880,10 +991,10 @@ export default function CustomerView() {
                    statusTitle = "Em Preparo...";
                    StatusIcon = Flame;
                  } else if (s === 'READY') {
-                   statusTitle = "Saiu para Entrega";
-                   StatusIcon = Bike;
+                   statusTitle = isDelivery ? "Saiu para Entrega" : "Pronto para Retirada";
+                   StatusIcon = isDelivery ? Bike : ShoppingBag;
                  } else if (s === 'COMPLETED') {
-                   statusTitle = "Pedido Entregue";
+                   statusTitle = isDelivery ? "Pedido Entregue" : "Pedido Finalizado";
                    StatusIcon = CheckCircle2;
                  }
                  
@@ -891,9 +1002,9 @@ export default function CustomerView() {
                    <div className="w-full max-w-sm">
                      <div className={cn(
                         "w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-5 transition-colors duration-500 border-4 relative z-10 bg-card shadow-sm",
-                        isCompleted ? "text-emerald-500 border-emerald-500" : "text-primary border-primary/30"
+                        isCompleted ? "text-emerald-500 border-emerald-500" : "text-foreground border-foreground/"
                       )}>
-                        <StatusIcon size={36} strokeWidth={2.5} className={isCompleted ? "text-emerald-500" : "text-primary"} />
+                        <StatusIcon size={36} strokeWidth={2.5} className={isCompleted ? "text-emerald-500" : "text-foreground"} />
                       </div>
                       
                       <div className="text-center mb-10">
@@ -905,14 +1016,14 @@ export default function CustomerView() {
                         <div className="absolute left-6 top-4 bottom-4 w-px bg-border/80 z-0"></div>
                         {[
                           { label: "Pedido Recebido", desc: "Aguardando confirmação.", active: true, icon: CheckCircle2 },
-                          { label: "Em Preparo", desc: "O chef está cuidando do seu prato.", active: isPreparing, icon: Flame },
-                          { label: "Saiu para Entrega", desc: "O entregador já está a caminho.", active: isReady, icon: Bike },
-                          { label: "Entregue", desc: "Bom apetite! Obrigado por pedir.", active: isCompleted, icon: CheckCircle2 },
+                          { label: "Em Preparo", desc: "O chef está cuidando do seu pedido.", active: isPreparing, icon: Flame },
+                          { label: isDelivery ? "Saiu para Entrega" : "Pronto", desc: isDelivery ? "O entregador já está a caminho." : "Seu pedido está pronto.", active: isReady, icon: isDelivery ? Bike : ShoppingBag },
+                          { label: isDelivery ? "Entregue" : "Finalizado", desc: isDelivery ? "Bom apetite! Obrigado por pedir." : "Aproveite seu pedido!", active: isCompleted, icon: CheckCircle2 },
                         ].map((step, i) => (
                           <div key={i} className={cn("flex items-start gap-4 relative z-10 transition-opacity duration-500", !step.active && "opacity-30 grayscale")}>
                             <div className={cn(
                               "w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm transition-all duration-500 shrink-0",
-                              step.active ? "bg-primary text-primary-foreground shadow-md border border-primary/20" : "bg-card border border-border/80 text-muted-foreground"
+                              step.active ? "bg-foreground text-background shadow-md border border-foreground/" : "bg-card border border-border/80 text-muted-foreground"
                             )}>
                               <step.icon size={16} strokeWidth={2.5} />
                             </div>

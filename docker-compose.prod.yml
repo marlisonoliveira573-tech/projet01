@@ -1,0 +1,64 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:15
+    container_name: gestorjet_db
+    restart: always
+    environment:
+      POSTGRES_USER: gestorjet
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: gestorjet_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: gestorjet_backend
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      - DATABASE_URL=postgresql://gestorjet:password@db:5432/gestorjet_db?schema=public
+      - PORT=3000
+    depends_on:
+      - db
+
+  whatsapp-service:
+    build:
+      context: ./whatsapp-service
+      dockerfile: Dockerfile
+    container_name: gestorjet_whatsapp
+    restart: always
+    ports:
+      - "3001:3001"
+    environment:
+      - API_URL=http://backend:3000
+      - PORT=3001
+    volumes:
+      - whatsapp_sessions:/app/whatsapp_sessions
+    depends_on:
+      - backend
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: gestorjet_frontend
+    restart: always
+    ports:
+      - "80:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://SEU_IP_OU_DOMINIO:3000
+      - NEXT_PUBLIC_WHATSAPP_URL=http://SEU_IP_OU_DOMINIO:3001
+      - DATABASE_URL=file:./prod.db
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  whatsapp_sessions:

@@ -49,7 +49,7 @@ export function generateReceiptBuffer(order: Order, settings: Settings): Uint8Ar
 
   // Tipo de Pedido e Origem
   addCmd(cmdDoubleHeightWidth);
-  const isDelivery = order.origin === "DELIVERY_APP" || order.origin === "DELIVERY_UNIT";
+  const isDelivery = order.origin === "DELIVERY_APP" || order.origin === "DELIVERY_MANUAL";
   const typeText = order.origin === 'SALON' ? `MESA ${order.tableNumber || '-'}` : (isDelivery ? 'DELIVERY' : 'RETIRADA');
   addLine(typeText);
   addCmd(cmdNormalSize);
@@ -84,7 +84,7 @@ export function generateReceiptBuffer(order: Order, settings: Settings): Uint8Ar
   order.items.forEach(item => {
     // Layout basico: Qtd (3) Nome (30) Total (10)
     const qty = `${item.quantity}x `.padEnd(4);
-    let name = item.name.toUpperCase().substring(0, 30);
+    const name = item.name.toUpperCase().substring(0, 30);
     const total = `R$ ${(item.price * item.quantity).toFixed(2)}`.padStart(10);
     
     // Calcula espacamento

@@ -1,9 +1,8 @@
 "use client";
 
 import { createContext, useContext, useState, ReactNode, useCallback, useRef } from "react";
-
-export type OrderOrigin = 'SALON' | 'DELIVERY_APP' | 'DELIVERY_UNIT' | 'TAKEAWAY' | 'QR_CODE' | 'TOTEM';
-export type OrderStatus = 'PENDING' | 'PREPARING' | 'READY' | 'COMPLETED';
+export type OrderOrigin = 'SALON' | 'DELIVERY_APP' | 'DELIVERY_MANUAL' | 'DELIVERY_IFOOD' | 'DELIVERY_WHATSAPP' | 'TAKEAWAY' | 'QR_CODE' | 'TOTEM';
+export type OrderStatus = 'PENDING' | 'PREPARING' | 'READY' | 'OUT_FOR_DELIVERY' | 'COMPLETED' | 'CANCELLED';
 export type PaymentMethod = 'PIX' | 'CREDIT_CARD' | 'DEBIT_CARD' | 'CASH' | 'ONLINE_PAID';
 
 interface OrderItem {
@@ -33,6 +32,8 @@ export interface Order {
   items: OrderItem[];
   createdAt: string;
   timestamp: number;
+  courierId?: string | null;
+  courier?: any;
 }
 
 export type { OrderItem };
@@ -52,11 +53,12 @@ interface OrdersContextType {
   setEditingOrder: (order: Order | null) => void;
   focusedOrderId: string | null;
   setFocusedOrderId: (id: string | null) => void;
+  assignCourier: (orderId: string, courierId: string | null) => Promise<{ success: boolean; error?: string }>;
 }
 
 const OrdersContext = createContext<OrdersContextType | undefined>(undefined);
 
-import { getOrders, createOrder as createOrderAction, updateOrderStatus, updateOrderDetails } from "@/app/actions";
+import { getOrders, createOrder as createOrderAction, updateOrderStatus, updateOrderDetails, assignOrderCourier } from "@/app/actions";
 import { useEffect } from "react";
 import { useSession } from "@/contexts/SessionContext";
 import { useSettings } from "@/contexts/SettingsContext";
@@ -69,7 +71,7 @@ function parseOrders(data: any[]): Order[] {
     paymentMethod: d.paymentMethod as PaymentMethod,
     createdAt: d.createdAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
     timestamp: d.createdAt.getTime(),
-    items: d.items.map((i: any) => ({ id: i.id, name: i.name, quantity: i.quantity, price: i.price }))
+    items: d.items.map((i: any) => ({ id: i.id, name: i.name, quantity: i.quantity, price: i.price, notes: i.notes }))
   }));
 }
 
@@ -181,7 +183,7 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
     if (!tenantId) return { success: false, error: 'Sessão inválida' };
     setOrdersSynced(prev => [order, ...prev]);
     const { id, createdAt, timestamp, items, ...orderData } = order;
-    const itemsData = items.map(i => ({ name: i.name, quantity: i.quantity, price: i.price }));
+    const itemsData = items.map(i => ({ name: i.name, quantity: i.quantity, price: i.price, notes: i.notes }));
     try {
       const res = await createOrderAction(tenantId, { ...orderData, items: itemsData });
       if (!res.success) {
@@ -203,7 +205,7 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
     
     // Preparar payload para a Action
     const { id: _, createdAt, timestamp, items, ...orderData } = updatedData;
-    const itemsData = items?.map((i: any) => ({ name: i.name, quantity: i.quantity, price: i.price })) || [];
+    const itemsData = items?.map((i: any) => ({ name: i.name, quantity: i.quantity, price: i.price, notes: i.notes })) || [];
     
     try {
       const res = await updateOrderDetails(tenantId, id, { ...orderData, items: itemsData });
@@ -221,11 +223,19 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
   const advanceOrder = useCallback(async (id: string) => {
     if (!tenantId) return;
     savingIds.current.add(id);
-    const nextStatusMap: Record<OrderStatus, OrderStatus> = {
-      'PENDING': 'PREPARING', 'PREPARING': 'READY', 'READY': 'COMPLETED', 'COMPLETED': 'COMPLETED'
-    };
     const currentOrder = ordersRef.current.find(o => o.id === id);
     if (!currentOrder) { savingIds.current.delete(id); return; }
+
+    const isDelivery = currentOrder.origin.startsWith('DELIVERY_');
+    const nextStatusMap: Record<OrderStatus, OrderStatus> = {
+      'PENDING': 'PREPARING',
+      'PREPARING': 'READY',
+      'READY': isDelivery ? 'OUT_FOR_DELIVERY' : 'COMPLETED',
+      'OUT_FOR_DELIVERY': 'COMPLETED',
+      'COMPLETED': 'COMPLETED',
+      'CANCELLED': 'CANCELLED'
+    };
+
     const oldStatus = currentOrder.status;
     const newStatus = nextStatusMap[oldStatus];
     if (newStatus === oldStatus) { savingIds.current.delete(id); return; }
@@ -241,6 +251,21 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
     }
   }, [tenantId, setOrdersSynced]);
 
+  const assignCourier = useCallback(async (orderId: string, courierId: string | null): Promise<{ success: boolean; error?: string }> => {
+    if (!tenantId) return { success: false, error: 'Sessão inválida' };
+    try {
+      const res = await assignOrderCourier(tenantId, orderId, courierId);
+      if (res.success && res.data) {
+        setOrdersSynced(prev => prev.map(o => o.id === orderId ? { ...o, courierId, courier: res.data.courier } : o));
+        return { success: true };
+      }
+      return { success: false, error: (res as any).error || 'Erro desconhecido' };
+    } catch (e: any) {
+      console.error("Exceção ao atribuir entregador:", e);
+      return { success: false, error: e.message || 'Erro ao atribuir entregador.' };
+    }
+  }, [tenantId, setOrdersSynced]);
+
   const removeOrder = useCallback((id: string) => {
     setOrdersSynced(prev => prev.filter(o => o.id !== id));
   }, [setOrdersSynced]);
@@ -249,7 +274,7 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
   const clearOrders = useCallback(() => setOrdersSynced([]), [setOrdersSynced]);
 
   return (
-    <OrdersContext.Provider value={{ orders, addOrder, advanceOrder, removeOrder, editOrder, getOrderById, clearOrders, orderToPrint, triggerPrint, clearPrint, editingOrder, setEditingOrder, focusedOrderId, setFocusedOrderId }}>
+    <OrdersContext.Provider value={{ orders, addOrder, advanceOrder, removeOrder, editOrder, getOrderById, clearOrders, orderToPrint, triggerPrint, clearPrint, editingOrder, setEditingOrder, focusedOrderId, setFocusedOrderId, assignCourier }}>
       {children}
     </OrdersContext.Provider>
   );

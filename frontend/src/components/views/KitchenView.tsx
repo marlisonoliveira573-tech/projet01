@@ -9,7 +9,9 @@ const statusConfig: Record<OrderStatus, { label: string; nextLabel?: string }> =
   PENDING: { label: "Pendente", nextLabel: "Iniciar Preparo" },
   PREPARING: { label: "Preparando", nextLabel: "Marcar Pronto" },
   READY: { label: "Pronto", nextLabel: "Entregar" },
+  OUT_FOR_DELIVERY: { label: "Em Entrega" },
   COMPLETED: { label: "Entregue" },
+  CANCELLED: { label: "Cancelado" },
 };
 
 export default function KitchenView() {

@@ -5,15 +5,13 @@ import { useSession } from "@/contexts/SessionContext";
 import { getProducts, upsertProduct, deleteProduct as deleteProductAction } from "@/app/actions";
 import { useEffect } from "react";
 
-export type ProductCategory = "Pratos Principais" | "Bebidas" | "Sobremesas" | "Adicionais";
-
 export interface Product {
   id: string;
   name: string;
   description: string;
   price: number;
   image: string;
-  category: ProductCategory;
+  category: string;
   isActive: boolean;
 }
 
@@ -39,7 +37,7 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
       if (res.success && res.data) {
         setProducts(res.data.map((d: any) => ({
           id: d.id, name: d.name, description: d.description,
-          price: d.price, category: d.category as ProductCategory,
+          price: d.price, category: d.category,
           image: d.image || '', isActive: d.active
         })));
       }

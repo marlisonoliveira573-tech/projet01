@@ -1,12 +1,10 @@
 "use client";
 
-import { Bell, Search, Sun, Moon } from "lucide-react";
-import { useTheme } from "next-themes";
+import { Bell, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 
 export default function Topbar() {
-  const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -35,17 +33,6 @@ export default function Topbar() {
           <Bell className="size-5 text-muted-foreground" />
           <span className="absolute top-2 right-2 size-2 bg-red-500 rounded-full border border-card" />
         </motion.button>
-
-        {mounted && (
-          <motion.button
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-            className="p-2 rounded-full hover:bg-muted/50 transition-colors"
-          >
-            {theme === "dark" ? <Sun className="size-5 text-muted-foreground" /> : <Moon className="size-5 text-muted-foreground" />}
-          </motion.button>
-        )}
 
         <div className="flex items-center gap-3 ml-4 border-l border-border/50 pl-4">
           <div className="flex flex-col items-end">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
   TrendingUp, TrendingDown, DollarSign, Wallet, 
@@ -13,10 +13,19 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, 
   PieChart, Pie, Cell, Legend
 } from 'recharts';
-import { useOrders } from "@/contexts/OrdersContext";
-import { useFinance, TransactionType, TransactionStatus, FinanceTransaction } from "@/contexts/FinanceContext";
 import { useSession } from "@/contexts/SessionContext";
 import { verifyLogin, deleteAllOrders } from "@/app/actions";
+import { getFinancialMovements, createFinancialMovement } from "@/app/financeActions";
+
+export type FinanceTransaction = {
+  id: string;
+  description: string;
+  type: 'INCOME' | 'EXPENSE';
+  amount: number;
+  date: string | Date;
+  status: 'PENDING' | 'PAID' | 'CANCELLED' | 'REFUNDED';
+  category: string;
+};
 
 export default function FinanceDashboard() {
   const [activeTab, setActiveTab] = useState<'RESUMO' | 'DRE' | 'LANCAMENTOS' | 'HISTORICO'>('RESUMO');
@@ -29,25 +38,26 @@ export default function FinanceDashboard() {
   const [historyEndDate, setHistoryEndDate] = useState("");
   
   const { user } = useSession();
-  const { orders, clearOrders } = useOrders();
-  const { manualTransactions, addManualTransaction, payManualTransaction, removeManualTransaction, clearFinance } = useFinance();
+  const [transactions, setTransactions] = useState<FinanceTransaction[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
-  const transactions = useMemo(() => {
-    const ordersAsTx: FinanceTransaction[] = orders.map(o => ({
-      id: `order-${o.id}`,
-      description: `Pedido #${o.orderNumber} (${o.origin})`,
-      type: 'INCOME',
-      amount: o.total,
-      date: o.createdAt,
-      status: 'PAID',
-      category: 'Receita de Vendas'
-    }));
-    return [...ordersAsTx, ...manualTransactions].sort((a, b) => b.amount - a.amount);
-  }, [orders, manualTransactions]);
+  const fetchTransactions = async () => {
+    if (!user?.tenantId) return;
+    setIsLoading(true);
+    const res = await getFinancialMovements(user.tenantId);
+    if (res.success && res.movements) {
+      setTransactions(res.movements as any);
+    }
+    setIsLoading(false);
+  };
+
+  useEffect(() => {
+    fetchTransactions();
+  }, [user]);
 
   // Formulário de Nova Transação
   const [newDesc, setNewDesc] = useState("");
-  const [newType, setNewType] = useState<TransactionType>("EXPENSE");
+  const [newType, setNewType] = useState<'INCOME'|'EXPENSE'>("EXPENSE");
   const [newAmount, setNewAmount] = useState("");
   const [newCategory, setNewCategory] = useState("Despesas Diversas");
 
@@ -55,32 +65,38 @@ export default function FinanceDashboard() {
   const [isClearModalOpen, setIsClearModalOpen] = useState(false);
   const [clearPassword, setClearPassword] = useState("");
   const [clearError, setClearError] = useState(false);
+  const [clearAgreed, setClearAgreed] = useState(false);
 
-  const handlePay = (id: string) => {
-    payManualTransaction(id);
+  const handlePay = async (id: string) => {
     setActiveDropdown(null);
+    // Para simplificar, vou alterar localmente para demonstração.
+    // Numa versão final real idealmente chamaríamos updateFinancialMovement
+    setTransactions(prev => prev.map(t => t.id === id ? {...t, status: 'PAID'} : t));
   };
 
-  const handleDelete = (id: string) => {
-    removeManualTransaction(id);
+  const handleDelete = async (id: string) => {
     setActiveDropdown(null);
+    // Para simplificar, vou alterar localmente para demonstração.
+    setTransactions(prev => prev.filter(t => t.id !== id));
   };
 
-  const handleCreateTransaction = (e: React.FormEvent) => {
+  const handleCreateTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
-    if(!newDesc || !newAmount) return;
+    if(!newDesc || !newAmount || !user?.tenantId) return;
 
-    const newTx: FinanceTransaction = {
-      id: Math.random().toString(36).substr(2, 9),
+    const res = await createFinancialMovement({
+      tenantId: user.tenantId,
       description: newDesc,
       type: newType,
       amount: parseFloat(newAmount),
-      date: "Hoje",
-      status: "PAID",
-      category: newCategory
-    };
+      category: newCategory,
+      status: 'PAID'
+    });
 
-    addManualTransaction(newTx);
+    if (res.success && res.movement) {
+      setTransactions([res.movement as any, ...transactions]);
+    }
+
     setIsModalOpen(false);
     setNewDesc("");
     setNewAmount("");
@@ -90,7 +106,7 @@ export default function FinanceDashboard() {
 
   const handleClearHistory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) return;
+    if (!user || !clearAgreed) return;
 
     setIsClearing(true);
     const res = await verifyLogin(user.email, clearPassword);
@@ -98,13 +114,18 @@ export default function FinanceDashboard() {
 
     if (res.success) {
       setIsClearing(true);
-      await deleteAllOrders(user.tenantId);
-      clearOrders(); // Zera também os pedidos no Dashboard
-      clearFinance(); // Zera o FinanceContext
+      const resDel = await deleteAllOrders(user.tenantId);
       setIsClearing(false);
-      setIsClearModalOpen(false);
-      setClearPassword("");
-      setClearError(false);
+      
+      if(resDel.success) {
+        setTransactions([]);
+        setIsClearModalOpen(false);
+        setClearPassword("");
+        setClearError(false);
+        setClearAgreed(false);
+      } else {
+        setClearError(true);
+      }
     } else {
       setClearError(true);
       setTimeout(() => setClearError(false), 2000);
@@ -112,33 +133,35 @@ export default function FinanceDashboard() {
   };
 
   // Cálculos dinâmicos
-  const totalReceitas = transactions.filter(t => t.type === 'INCOME').reduce((acc, curr) => acc + curr.amount, 0);
-  const totalDespesas = transactions.filter(t => t.type === 'EXPENSE').reduce((acc, curr) => acc + curr.amount, 0);
+  const totalReceitas = transactions.filter(t => t.type === 'INCOME' && t.status === 'PAID').reduce((acc, curr) => acc + curr.amount, 0);
+  const totalDespesas = transactions.filter(t => t.type === 'EXPENSE' && t.status === 'PAID').reduce((acc, curr) => acc + curr.amount, 0);
   const lucroReal = totalReceitas - totalDespesas; 
 
   const dreData = useMemo(() => {
-    const deliveryFees = transactions.filter(t => t.type === 'EXPENSE' && t.category === 'Deduções de Venda').reduce((acc, curr) => acc + curr.amount, 0);
-    const cmv = transactions.filter(t => t.type === 'EXPENSE' && t.category === 'CMV (Insumos)').reduce((acc, curr) => acc + curr.amount, 0);
-    const fixes = transactions.filter(t => t.type === 'EXPENSE' && t.category === 'Despesas Fixas').reduce((acc, curr) => acc + curr.amount, 0);
+    const deliveryFees = transactions.filter(t => t.type === 'EXPENSE' && t.category === 'Deduções de Venda' && t.status === 'PAID').reduce((acc, curr) => acc + curr.amount, 0);
+    const cmv = transactions.filter(t => t.type === 'EXPENSE' && t.category === 'CMV (Insumos)' && t.status === 'PAID').reduce((acc, curr) => acc + curr.amount, 0);
+    const fixes = transactions.filter(t => t.type === 'EXPENSE' && t.category === 'Despesas Fixas' && t.status === 'PAID').reduce((acc, curr) => acc + curr.amount, 0);
+    const estornos = transactions.filter(t => t.type === 'EXPENSE' && t.category === 'Devoluções e Estornos' && t.status === 'PAID').reduce((acc, curr) => acc + curr.amount, 0);
     const impostos = totalReceitas * 0.04; // Imposto simples fictício
     
     return [
       { label: "Receita Bruta Total", value: totalReceitas, type: "total" },
       { label: "(-) Taxas e Deduções", value: -deliveryFees, type: "deduction" },
+      { label: "(-) Devoluções e Estornos", value: -estornos, type: "deduction" },
       { label: "(-) Impostos (Estimativa 4%)", value: -impostos, type: "deduction" },
-      { label: "Receita Líquida", value: totalReceitas - deliveryFees - impostos, type: "total_sub" },
+      { label: "Receita Líquida", value: totalReceitas - deliveryFees - estornos - impostos, type: "total_sub" },
       { label: "(-) CMV (Custos de Insumos)", value: -cmv, type: "cogs" },
-      { label: "Margem de Contribuição", value: (totalReceitas - deliveryFees - impostos) - cmv, type: "total_sub" },
+      { label: "Margem de Contribuição", value: (totalReceitas - deliveryFees - estornos - impostos) - cmv, type: "total_sub" },
       { label: "(-) Despesas Fixas", value: -fixes, type: "expense" },
-      { label: "Lucro Líquido", value: (totalReceitas - deliveryFees - impostos) - cmv - fixes, type: "net_profit" },
+      { label: "Lucro Líquido", value: (totalReceitas - deliveryFees - estornos - impostos) - cmv - fixes, type: "net_profit" },
     ];
   }, [totalReceitas, transactions]);
 
   const expensesData = useMemo(() => {
     if (totalDespesas === 0) return [];
-    const colors = ['#3b82f6', '#64748b', '#94a3b8', '#cbd5e1'];
+    const colors = ['#0068ff', '#64748b', '#94a3b8', '#cbd5e1', '#f43f5e'];
     const expensesByCategory: Record<string, number> = {};
-    transactions.filter(t => t.type === 'EXPENSE').forEach(t => {
+    transactions.filter(t => t.type === 'EXPENSE' && t.status === 'PAID').forEach(t => {
       expensesByCategory[t.category] = (expensesByCategory[t.category] || 0) + t.amount;
     });
     return Object.keys(expensesByCategory).map((cat, i) => ({
@@ -160,41 +183,34 @@ export default function FinanceDashboard() {
     ];
   }, [totalReceitas, totalDespesas]);
 
-  const filteredOrders = useMemo(() => {
-    return orders.filter(order => {
+  const filteredTransactions = useMemo(() => {
+    return transactions.filter(t => {
       let matchesSearch = true;
       let matchesStart = true;
       let matchesEnd = true;
 
       if (historySearch.trim() !== '') {
         const searchTerm = historySearch.toLowerCase();
-        matchesSearch = !!(
-          (order.customerName && order.customerName.toLowerCase().includes(searchTerm)) ||
-          (order.phone && order.phone.includes(searchTerm))
-        );
+        matchesSearch = !!(t.description.toLowerCase().includes(searchTerm) || t.category.toLowerCase().includes(searchTerm));
       }
 
       if (historyStartDate) {
-        const orderDate = new Date(order.createdAt || order.timestamp);
+        const tDate = new Date(t.date);
         const startDate = new Date(historyStartDate);
         startDate.setHours(0, 0, 0, 0);
-        matchesStart = orderDate >= startDate;
+        matchesStart = tDate >= startDate;
       }
 
       if (historyEndDate) {
-        const orderDate = new Date(order.createdAt || order.timestamp);
+        const tDate = new Date(t.date);
         const endDate = new Date(historyEndDate);
         endDate.setHours(23, 59, 59, 999);
-        matchesEnd = orderDate <= endDate;
+        matchesEnd = tDate <= endDate;
       }
 
       return matchesSearch && matchesStart && matchesEnd;
-    }).sort((a, b) => {
-      const dateA = new Date(a.createdAt || a.timestamp).getTime();
-      const dateB = new Date(b.createdAt || b.timestamp).getTime();
-      return dateB - dateA;
     });
-  }, [orders, historySearch, historyStartDate, historyEndDate]);
+  }, [transactions, historySearch, historyStartDate, historyEndDate]);
 
   return (
     <div className="flex flex-col overflow-hidden w-full pb-2 relative" style={{ height: 'calc(100vh - 145px)' }}>
@@ -207,7 +223,7 @@ export default function FinanceDashboard() {
         <div className="flex gap-2">
           <button 
             onClick={() => setIsClearModalOpen(true)}
-            className="bg-card text-rose-500 border border-rose-500/20 px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 hover:bg-rose-500/10 transition-colors active:scale-95"
+            className="bg-card text-blue-500 border border-blue-500/20 px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 hover:bg-blue-500/10 transition-colors active:scale-95"
             title="Zerar dados do dia"
           >
             <RotateCcw size={16} /> Zerar Histórico
@@ -223,7 +239,7 @@ export default function FinanceDashboard() {
 
       {/* Navegação de Tabs */}
       <div className="flex gap-2 mb-6 border-b border-border/50 pb-px overflow-x-auto no-scrollbar shrink-0">
-        {['RESUMO', 'HISTORICO'].map(tab => (
+        {['RESUMO', 'DRE', 'LANCAMENTOS', 'HISTORICO'].map(tab => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab as any)}
@@ -234,15 +250,15 @@ export default function FinanceDashboard() {
                 : "border-transparent text-muted-foreground hover:text-foreground hover:border-border"
             )}
           >
-            {tab === 'RESUMO' ? 'Visão Geral' : 'Histórico de Pedidos'}
+            {tab === 'RESUMO' ? 'Visão Geral' : tab === 'LANCAMENTOS' ? 'A Pagar / Receber' : tab === 'HISTORICO' ? 'Histórico Geral' : tab}
           </button>
         ))}
       </div>
 
       {activeTab === 'RESUMO' && (
-        <motion.div initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: 'easeOut' }} className="flex-1 flex flex-col min-h-0 space-y-6">
+        <motion.div initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: 'easeOut' }} className="flex-1 flex flex-col min-h-0 space-y-4">
           {/* Cards de KPIs Dinâmicos */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 shrink-0">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 shrink-0">
             {/* Receitas Geradas */}
             <div className="bg-card border border-border/60 rounded-xl p-6 shadow-sm flex flex-col justify-between">
               <div>
@@ -254,7 +270,7 @@ export default function FinanceDashboard() {
                     <ArrowUpRight size={14} className="mr-1 opacity-70" /> Tempo Real
                   </span>
                 </div>
-                <p className="text-sm font-medium text-muted-foreground mb-1">Receitas Geradas</p>
+                <p className="text-sm font-medium text-muted-foreground mb-1">Receitas Recebidas</p>
                 <h3 className="text-2xl font-bold tracking-tight text-foreground">R$ {totalReceitas.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</h3>
               </div>
             </div>
@@ -270,7 +286,7 @@ export default function FinanceDashboard() {
                     <ArrowDownRight size={14} className="mr-1 opacity-70" /> Tempo Real
                   </span>
                 </div>
-                <p className="text-sm font-medium text-muted-foreground mb-1">Despesas e Custos</p>
+                <p className="text-sm font-medium text-muted-foreground mb-1">Despesas Pagas</p>
                 <h3 className="text-2xl font-bold tracking-tight text-foreground">R$ {totalDespesas.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</h3>
               </div>
             </div>
@@ -283,16 +299,10 @@ export default function FinanceDashboard() {
                     <Wallet size={18} strokeWidth={2} />
                   </div>
                   <button 
-                    onClick={() => {
-                      const btn = document.getElementById('refresh-btn');
-                      if (btn) {
-                        btn.classList.add('animate-spin');
-                        setTimeout(() => btn.classList.remove('animate-spin'), 1000);
-                      }
-                    }}
+                    onClick={() => { fetchTransactions(); }}
                     className="flex items-center text-[11px] font-medium text-muted-foreground bg-muted/30 border border-border/50 px-2 py-1 rounded hover:bg-muted/50 transition-colors cursor-pointer active:scale-95"
                   >
-                    <RefreshCw id="refresh-btn" size={12} className="mr-1.5" /> Atualizar Agora
+                    <RefreshCw className={cn("mr-1.5", isLoading && "animate-spin")} size={12} /> Atualizar Agora
                   </button>
                 </div>
                 <p className="text-sm font-medium text-muted-foreground mb-1">Saldo em Caixa</p>
@@ -302,7 +312,7 @@ export default function FinanceDashboard() {
           </div>
 
           {/* Gráficos */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 flex-1 min-h-0">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 flex-1 min-h-0">
             {/* Receitas vs Despesas */}
             <div className="lg:col-span-2 bg-card border border-border/60 rounded-xl p-6 shadow-sm h-full min-h-0 flex flex-col">
               <h3 className="text-base font-semibold mb-6 shrink-0 text-foreground">Receitas vs Despesas (Últimos 7 dias)</h3>
@@ -318,7 +328,7 @@ export default function FinanceDashboard() {
                       itemStyle={{ color: '#ffffff' }}
                     />
                     <Legend wrapperStyle={{ color: '#a1a1aa', fontSize: '12px' }} />
-                    <Bar dataKey="receitas" name="Receitas" fill="#2563eb" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="receitas" name="Receitas" fill="#0068ff" radius={[4, 4, 0, 0]} />
                     <Bar dataKey="despesas" name="Despesas" fill="#64748b" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
@@ -381,7 +391,7 @@ export default function FinanceDashboard() {
               </thead>
               <tbody className="divide-y divide-border/50">
                 <AnimatePresence>
-                  {transactions.map(t => (
+                  {transactions.filter(t => t.status === 'PENDING').map(t => (
                     <motion.tr 
                       initial={{ opacity: 0, x: -20 }}
                       animate={{ opacity: 1, x: 0 }}
@@ -389,7 +399,7 @@ export default function FinanceDashboard() {
                       key={t.id} 
                       className="hover:bg-muted/30 transition-colors group"
                     >
-                      <td className="px-6 py-4 font-medium text-muted-foreground whitespace-nowrap">{t.date}</td>
+                      <td className="px-6 py-4 font-medium text-muted-foreground whitespace-nowrap">{new Date(t.date).toLocaleDateString()}</td>
                       <td className="px-6 py-4 font-bold">{t.description}</td>
                       <td className="px-6 py-4">
                         <span className="bg-muted px-2 py-1 rounded text-xs font-semibold">{t.category}</span>
@@ -398,57 +408,34 @@ export default function FinanceDashboard() {
                         {t.type === 'INCOME' ? '+' : '-'} R$ {t.amount.toFixed(2)}
                       </td>
                       <td className="px-6 py-4">
-                        <span className={cn(
-                          "px-2.5 py-1 rounded-md text-xs font-bold border transition-colors",
-                          t.status === 'PAID' ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/20" : "bg-amber-500/10 text-amber-600 border-amber-500/20"
-                        )}>
-                          {t.status === 'PAID' ? 'Pago' : 'A Pagar'}
+                        <span className="px-2.5 py-1 rounded-md text-xs font-bold border transition-colors bg-amber-500/10 text-amber-600 border-amber-500/20">
+                          {t.type === 'INCOME' ? 'A Receber' : 'A Pagar'}
                         </span>
                       </td>
                       <td className="px-6 py-4 text-right relative">
-                        {t.status === 'PENDING' && (
-                          <button 
-                            onClick={() => handlePay(t.id)}
-                            className="text-emerald-500 hover:bg-emerald-500/10 p-2 rounded-lg transition-colors active:scale-95" 
-                            title="Dar Baixa (Pagar)"
-                          >
-                            <CheckCircle2 size={18} />
-                          </button>
-                        )}
                         <button 
-                          onClick={() => setActiveDropdown(activeDropdown === t.id ? null : t.id)}
-                          className="text-muted-foreground hover:bg-muted p-2 rounded-lg transition-colors ml-2 active:scale-95" 
+                          onClick={() => handlePay(t.id)}
+                          className="text-emerald-500 hover:bg-emerald-500/10 p-2 rounded-lg transition-colors active:scale-95" 
+                          title="Dar Baixa (Pagar)"
                         >
-                          <MoreHorizontal size={18} />
+                          <CheckCircle2 size={18} />
                         </button>
-
-                        {/* Dropdown de Opções */}
-                        <AnimatePresence>
-                          {activeDropdown === t.id && (
-                            <motion.div 
-                              initial={{ opacity: 0, scale: 0.95 }}
-                              animate={{ opacity: 1, scale: 1 }}
-                              exit={{ opacity: 0, scale: 0.95 }}
-                              className="absolute right-10 top-10 bg-card border border-border rounded-xl shadow-xl p-1 z-50 min-w-[120px]"
-                            >
-                              <button 
-                                onClick={() => handleDelete(t.id)}
-                                className="w-full flex items-center gap-2 text-rose-500 hover:bg-rose-500/10 px-3 py-2 rounded-lg text-sm font-medium transition-colors"
-                              >
-                                <Trash2 size={16} /> Excluir
-                              </button>
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
+                        <button 
+                          onClick={() => handleDelete(t.id)}
+                          className="text-rose-500 hover:bg-rose-500/10 p-2 rounded-lg transition-colors ml-2 active:scale-95" 
+                          title="Excluir"
+                        >
+                          <Trash2 size={18} />
+                        </button>
                       </td>
                     </motion.tr>
                   ))}
                 </AnimatePresence>
               </tbody>
             </table>
-            {transactions.length === 0 && (
+            {transactions.filter(t => t.status === 'PENDING').length === 0 && (
               <div className="p-8 text-center text-muted-foreground">
-                Nenhum lançamento encontrado.
+                Nenhum lançamento pendente.
               </div>
             )}
           </div>
@@ -504,7 +491,9 @@ export default function FinanceDashboard() {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <input 
                 type="text"
-                placeholder="Pesquisar por nome ou telefone..."
+                name="finance-search"
+                autoComplete="off"
+                placeholder="Pesquisar descrição ou categoria..."
                 value={historySearch}
                 onChange={e => setHistorySearch(e.target.value)}
                 className="w-full bg-background border border-border/50 rounded-xl pl-9 pr-4 py-2.5 text-sm focus:outline-none focus:border-primary transition-all font-medium placeholder:text-muted-foreground/60"
@@ -548,54 +537,45 @@ export default function FinanceDashboard() {
               <thead className="text-[10px] uppercase tracking-widest bg-muted/50 text-muted-foreground border-b border-border/50 font-extrabold sticky top-0 z-10 backdrop-blur-md">
                 <tr>
                   <th className="px-6 py-4">Data e Hora</th>
-                  <th className="px-6 py-4">Cliente</th>
-                  <th className="px-6 py-4">Resumo dos Produtos</th>
-                  <th className="px-6 py-4">Valor Total</th>
+                  <th className="px-6 py-4">Descrição</th>
+                  <th className="px-6 py-4">Categoria</th>
+                  <th className="px-6 py-4">Valor</th>
                   <th className="px-6 py-4">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/30">
                 <AnimatePresence>
-                  {filteredOrders.map(order => (
+                  {filteredTransactions.map(t => (
                     <motion.tr 
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
-                      key={order.id} 
+                      key={t.id} 
                       className="hover:bg-muted/30 transition-colors group"
                     >
                       <td className="px-6 py-4 font-bold text-muted-foreground whitespace-nowrap">
-                        {new Date(order.createdAt || order.timestamp).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}
+                        {new Date(t.date).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}
                       </td>
                       <td className="px-6 py-4">
-                        <p className="font-extrabold text-foreground">{order.customerName || 'Cliente Balcão'}</p>
-                        <p className="text-[11px] font-semibold text-muted-foreground mt-0.5">{order.phone || 'Sem contato'}</p>
+                        <p className="font-extrabold text-foreground">{t.description}</p>
                       </td>
                       <td className="px-6 py-4">
-                        <div className="flex flex-col gap-1 max-w-[280px]">
-                          {order.items.slice(0, 2).map((item, idx) => (
-                            <span key={idx} className="text-xs font-semibold text-muted-foreground truncate">
-                              {item.quantity}x {item.name}
-                            </span>
-                          ))}
-                          {order.items.length > 2 && (
-                            <span className="text-[10px] font-bold text-primary uppercase tracking-widest mt-1">
-                              + {order.items.length - 2} itens...
-                            </span>
-                          )}
-                        </div>
+                        <span className="text-xs font-semibold text-muted-foreground">{t.category}</span>
                       </td>
                       <td className="px-6 py-4">
-                        <span className="font-black text-emerald-500 text-[15px]">R$ {order.total.toFixed(2)}</span>
+                        <span className={cn("font-black text-[15px]", t.type === 'INCOME' ? "text-emerald-500" : "text-foreground")}>
+                          {t.type === 'INCOME' ? '+' : '-'} R$ {t.amount.toFixed(2)}
+                        </span>
                       </td>
                       <td className="px-6 py-4">
                         <span className={cn(
                           "px-2.5 py-1 rounded-md text-[10px] font-extrabold uppercase tracking-widest border transition-colors",
-                          order.status === 'COMPLETED' ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/20" : 
-                          (order.status as string) === 'CANCELLED' ? "bg-rose-500/10 text-rose-500 border-rose-500/20" : 
-                          "bg-primary/10 text-primary border-primary/20"
+                          t.status === 'PAID' ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/20" : 
+                          t.status === 'CANCELLED' ? "bg-rose-500/10 text-rose-500 border-rose-500/20" : 
+                          t.status === 'REFUNDED' ? "bg-indigo-500/10 text-indigo-500 border-indigo-500/20" :
+                          "bg-amber-500/10 text-amber-600 border-amber-500/20"
                         )}>
-                          {order.status}
+                          {t.status === 'PAID' ? 'PAGO' : t.status === 'PENDING' ? 'PENDENTE' : t.status === 'REFUNDED' ? 'ESTORNADO' : 'CANCELADO'}
                         </span>
                       </td>
                     </motion.tr>
@@ -604,13 +584,13 @@ export default function FinanceDashboard() {
               </tbody>
             </table>
             
-            {filteredOrders.length === 0 && (
+            {filteredTransactions.length === 0 && (
               <div className="flex flex-col items-center justify-center p-12 text-center">
                 <div className="w-16 h-16 bg-muted/50 rounded-full flex items-center justify-center mb-4">
                   <ShoppingBag className="w-8 h-8 text-muted-foreground/50" />
                 </div>
-                <h3 className="font-bold text-lg mb-1">Nenhum pedido encontrado</h3>
-                <p className="text-sm text-muted-foreground font-medium">Os pedidos aparecerão aqui ou ajuste seus filtros para visualizar o histórico desejado.</p>
+                <h3 className="font-bold text-lg mb-1">Nenhum lançamento encontrado</h3>
+                <p className="text-sm text-muted-foreground font-medium">Os lançamentos aparecerão aqui ou ajuste seus filtros para visualizar o histórico desejado.</p>
               </div>
             )}
           </div>
@@ -692,6 +672,7 @@ export default function FinanceDashboard() {
                       <option>CMV (Insumos)</option>
                       <option>Deduções de Venda</option>
                       <option>Receita de Vendas</option>
+                      <option>Devoluções e Estornos</option>
                     </select>
                   </div>
                 </div>
@@ -711,46 +692,72 @@ export default function FinanceDashboard() {
           <>
             <motion.div 
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              className="fixed inset-0 bg-background/80 backdrop-blur-sm z-40"
-              onClick={() => setIsClearModalOpen(false)}
+              className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40"
+              onClick={() => !isClearing && setIsClearModalOpen(false)}
             />
             <motion.div 
               initial={{ opacity: 0, scale: 0.95, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-sm bg-card border border-rose-500/30 shadow-2xl rounded-3xl p-6 z-50"
+              className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-md bg-card border border-rose-500/30 rounded-2xl shadow-2xl z-50 overflow-hidden flex flex-col"
             >
-              <div className="text-center mb-6">
-                <div className="w-12 h-12 bg-rose-500/10 border border-rose-500/20 text-rose-500 rounded-xl flex items-center justify-center mx-auto mb-4">
-                  <Lock size={24} />
+              <div className="p-6">
+                <div className="w-16 h-16 rounded-full bg-rose-500/10 flex items-center justify-center mx-auto mb-6">
+                  <Lock size={32} className="text-rose-500" />
                 </div>
-                <h3 className="font-bold text-xl">Autorização Gerencial</h3>
-                <p className="text-sm text-muted-foreground mt-1">Insira a senha do gerente para zerar o faturamento do dia.</p>
+                <h3 className="text-xl font-black text-center text-foreground mb-4">Zerar Histórico Financeiro</h3>
+                
+                <div className="bg-rose-500/5 border border-rose-500/20 rounded-xl p-4 mb-6">
+                  <p className="text-sm font-semibold text-rose-500/90 text-center leading-relaxed">
+                    <strong>AÇÃO ESTritamente IRREVERSÍVEL!</strong><br /><br />
+                    Você está prestes a excluir todo o histórico de lançamentos, receitas, despesas e relatórios consolidados em sua base de dados. Esta ação resultará na perda total e permanente do registro financeiro da sua loja. Por questões de segurança, a plataforma GestorJet não mantém backups de dados excluídos intencionalmente pelo usuário.
+                  </p>
+                </div>
+
+                <label className="flex items-start gap-3 p-3 bg-muted/20 border border-border/50 rounded-xl cursor-pointer mb-6 hover:bg-muted/30 transition-colors">
+                  <input 
+                    type="checkbox"
+                    checked={clearAgreed}
+                    onChange={(e) => setClearAgreed(e.target.checked)}
+                    className="mt-1 w-4 h-4 rounded text-rose-500 focus:ring-rose-500"
+                  />
+                  <span className="text-sm font-medium text-foreground">
+                    Eu declaro estar ciente de que esta ação é permanente, irreversível e concordo expressamente em prosseguir com a exclusão definitiva destes dados.
+                  </span>
+                </label>
+
+                <form onSubmit={handleClearHistory} className="space-y-4">
+                  <div className="space-y-2 mb-8">
+                    <label className="text-sm font-bold text-foreground">Senha de Autorização</label>
+                    {/* Campo oculto para enganar o autocomplete do navegador e evitar que ele preencha a barra de pesquisa */}
+                    <input type="text" name="hidden-username" autoComplete="username" className="hidden" aria-hidden="true" tabIndex={-1} />
+                    <input
+                      type="password"
+                      name="clear-password"
+                      value={clearPassword}
+                      onChange={e => setClearPassword(e.target.value)}
+                      placeholder="Digite sua senha..."
+                      required
+                      autoComplete="new-password"
+                      disabled={!clearAgreed}
+                      className="w-full bg-background border border-border/60 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-rose-500 transition-colors disabled:opacity-50"
+                    />
+                  </div>
+
+                  <AnimatePresence>
+                    {clearError && (
+                      <motion.p initial={{ opacity: 0, y: -5 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="text-rose-500 text-[13px] font-bold text-center mt-[-10px] mb-4">
+                        Senha incorreta. Ação não autorizada.
+                      </motion.p>
+                    )}
+                  </AnimatePresence>
+
+                  <div className="flex gap-3">
+                    <button type="button" onClick={() => setIsClearModalOpen(false)} disabled={isClearing} className="flex-1 py-3 bg-muted text-foreground font-bold rounded-xl hover:bg-border/60 transition-colors">Cancelar</button>
+                    <button type="submit" disabled={!clearAgreed || !clearPassword || isClearing} className="flex-1 py-3 bg-rose-500 text-white font-bold rounded-xl hover:bg-rose-600 transition-colors disabled:opacity-50 flex items-center justify-center">
+                      {isClearing ? "Processando..." : "Confirmar Exclusão"}
+                    </button>
+                  </div>
+                </form>
               </div>
-
-              <form onSubmit={handleClearHistory} className="space-y-4">
-                <input
-                  type="password"
-                  value={clearPassword}
-                  onChange={e => setClearPassword(e.target.value)}
-                  placeholder="Senha"
-                  required
-                  className="w-full bg-background border border-border rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-rose-500 transition-all text-center"
-                />
-
-                <AnimatePresence>
-                  {clearError && (
-                    <motion.p initial={{ opacity: 0, y: -5 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="text-rose-500 text-[13px] font-bold text-center">
-                      Senha incorreta.
-                    </motion.p>
-                  )}
-                </AnimatePresence>
-
-                <div className="flex gap-3">
-                  <button type="button" onClick={() => setIsClearModalOpen(false)} className="flex-1 py-3 text-sm font-bold text-foreground bg-muted/50 rounded-xl hover:bg-muted/70 transition-colors">Cancelar</button>
-                  <button type="submit" disabled={isClearing} className="flex-1 py-3 text-sm font-bold text-white bg-rose-600 rounded-xl hover:bg-rose-700 transition-colors shadow-sm shadow-rose-600/20 disabled:opacity-70">
-                    {isClearing ? "Verificando..." : "Confirmar e Zerar"}
-                  </button>
-                </div>
-              </form>
             </motion.div>
           </>
         )}

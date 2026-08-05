@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { MessageCircle, Send, Search, UserCircle2, ArrowLeft, Paperclip, FileText, Download, X, ShoppingBag, Clock, Utensils, Check, CheckCheck } from "lucide-react";
+import { MessageCircle, Send, Search, UserCircle2, ArrowLeft, Paperclip, FileText, Download, X, ShoppingBag, Clock, Utensils, Check, CheckCheck, Plus } from "lucide-react";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useOrders } from "@/contexts/OrdersContext";
@@ -34,9 +34,7 @@ const MediaMessageRenderer = ({ message, tenantId, chatId }: { message: Message,
   const loadMedia = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`http://localhost:3001/api/sessions/${tenantId}/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(message.id)}/media`, {
-        headers: { 'Authorization': 'Bearer gestorjet_secret_key_2026' }
-      });
+      const res = await fetch(`/api/whatsapp/messages/${tenantId}?action=media&chatJid=${encodeURIComponent(chatId)}&messageId=${encodeURIComponent(message.id)}`);
       const data = await res.json();
       if (data.success && data.media) {
         setMedia(data.media);
@@ -81,7 +79,7 @@ const MediaMessageRenderer = ({ message, tenantId, chatId }: { message: Message,
   );
 };
 
-export default function ChatsView({ navigateTo }: { navigateTo?: (page: string) => void }) {
+export default function ChatsView({ navigateTo, initialChatId }: { navigateTo?: (page: any, params?: any) => void, initialChatId?: string | null }) {
   const { settings } = useSettings();
   const { user } = useSession();
   const { orders, setFocusedOrderId } = useOrders();
@@ -91,57 +89,97 @@ export default function ChatsView({ navigateTo }: { navigateTo?: (page: string) 
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputText, setInputText] = useState("");
   const [search, setSearch] = useState("");
-  const [loadingChats, setLoadingChats] = useState(true);
+  const [loadingChats, setLoadingChats] = useState(false); // false: sem flash inicial
+  const [whatsappLive, setWhatsappLive] = useState(false); // estado real do microserviço
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fetchedPics = useRef<Set<string>>(new Set());
+  const picQueue = useRef<string[]>([]);
+  const picFetching = useRef(false);
   
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [attachment, setAttachment] = useState<{data: string, mimetype: string, filename: string} | null>(null);
 
-  const isConnected = settings.whatsapp?.whatsappStatus === 'CONNECTED';
+  const [isNewChatModalOpen, setIsNewChatModalOpen] = useState(false);
+  const [newChatName, setNewChatName] = useState("");
+  const [newChatPhone, setNewChatPhone] = useState("");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const fetchProfilePic = async (chatId: string) => {
+  // Fecha erro ao mudar de chat ou digitar
+  useEffect(() => {
+    if (errorMsg) setErrorMsg(null);
+  }, [activeChat, inputText, newChatPhone, attachment]);
+
+  const isConnected = settings.whatsapp?.whatsappStatus === 'CONNECTED' || whatsappLive;
+
+  // Verifica status real do microserviço (independente do banco)
+  useEffect(() => {
     if (!user?.tenantId) return;
-    try {
-      const res = await fetch(`http://localhost:3001/api/sessions/${user.tenantId}/chats/${encodeURIComponent(chatId)}/pic`, {
-        headers: { 'Authorization': 'Bearer gestorjet_secret_key_2026' }
-      });
-      const data = await res.json();
-      if (data.success && data.url) {
-        setChats(prev => prev.map(c => c.id === chatId ? { ...c, picUrl: data.url } : c));
-        if (activeChat?.id === chatId) setActiveChat(prev => prev ? { ...prev, picUrl: data.url } : prev);
-      }
-    } catch(e) {}
+    const checkLive = async () => {
+      try {
+        const res = await fetch(`/api/whatsapp/sessions/${user.tenantId}`);
+        const data = await res.json();
+        if (data.success && data.status === 'CONNECTED') setWhatsappLive(true);
+        else setWhatsappLive(false);
+      } catch { setWhatsappLive(false); }
+    };
+    checkLive();
+    const iv = setInterval(checkLive, 5000);
+    return () => clearInterval(iv);
+  }, [user?.tenantId]);
+
+  // Drena fila de fotos de perfil: máx 3 concomitantes para não travar
+  const drainPicQueue = useRef(async () => {
+    if (picFetching.current) return;
+    picFetching.current = true;
+    while (picQueue.current.length > 0) {
+      const batch = picQueue.current.splice(0, 3);
+      await Promise.all(batch.map(async (chatId) => {
+        if (!user?.tenantId) return;
+        try {
+          const res = await fetch(`/api/whatsapp/sessions/${user.tenantId}?action=pic&chatId=${encodeURIComponent(chatId)}`);
+          const data = await res.json();
+          if (data.success && data.url) {
+            setChats(prev => prev.map(c => c.id === chatId ? { ...c, picUrl: data.url } : c));
+          }
+        } catch {}
+      }));
+    }
+    picFetching.current = false;
+  });
+
+  const fetchProfilePic = (chatId: string) => {
+    if (!user?.tenantId || !chatId || fetchedPics.current.has(chatId)) return;
+    fetchedPics.current.add(chatId);
+    picQueue.current.push(chatId);
+    drainPicQueue.current();
   };
 
   useEffect(() => {
-    if (!isConnected || !user?.tenantId) return;
+    if (!isConnected) {
+      setChats([]);
+      setActiveChat(null);
+      setMessages([]);
+      fetchedPics.current.clear();
+      return;
+    }
 
     const fetchChats = async () => {
       try {
-        const res = await fetch(`http://localhost:3001/api/sessions/${user.tenantId}/chats`, {
-          headers: { 'Authorization': 'Bearer gestorjet_secret_key_2026' }
-        });
+        const res = await fetch(`/api/whatsapp/chats/${user?.tenantId}`);
         const data = await res.json();
         if (data.success) {
-          if (data.chats && data.chats.length === 0) {
-            setChats(prev => prev.length > 0 ? prev : []);
-          } else {
-            setChats(prevChats => {
-              return data.chats.map((nc: any) => {
-                const ext = prevChats.find(pc => pc.id === nc.id);
-                if (ext?.picUrl) {
-                  nc.picUrl = ext.picUrl;
-                } else {
-                  if (!fetchedPics.current.has(nc.id)) {
-                    fetchedPics.current.add(nc.id);
-                    fetchProfilePic(nc.id);
-                  }
-                }
-                return nc;
-              });
+          setChats(prevChats => {
+            if (!data.chats || data.chats.length === 0) return [];
+            return data.chats.map((nc: any) => {
+              const ext = prevChats.find(pc => pc.id === nc.id);
+              if (ext?.picUrl) {
+                nc.picUrl = ext.picUrl;
+              } else {
+                fetchProfilePic(nc.id); // usa a fila controlada
+              }
+              return nc;
             });
-          }
+          });
         }
       } catch (e) {
         console.log("Aguardando serviço de chats...");
@@ -150,22 +188,49 @@ export default function ChatsView({ navigateTo }: { navigateTo?: (page: string) 
       }
     };
 
+    setLoadingChats(true);
     fetchChats();
-    const interval = setInterval(fetchChats, 5000);
+    const interval = setInterval(fetchChats, 4000);
     return () => clearInterval(interval);
   }, [isConnected, user?.tenantId]);
+
+  useEffect(() => {
+    if (initialChatId && !activeChat) {
+      const chat = chats.find(c => c.id === initialChatId);
+      if (chat) {
+        setActiveChat(chat);
+      } else if (chats.length > 0) {
+        // Chat doesn't exist in the list yet, create a temporary one
+        setActiveChat({
+          id: initialChatId,
+          name: "Carregando...",
+          unreadCount: 0,
+          timestamp: Date.now() / 1000,
+          lastMessage: ""
+        });
+      }
+    }
+  }, [initialChatId, chats, activeChat]);
 
   useEffect(() => {
     if (!activeChat || !user?.tenantId) return;
 
     const fetchMessages = async () => {
       try {
-        const res = await fetch(`http://localhost:3001/api/sessions/${user.tenantId}/chats/${encodeURIComponent(activeChat.id)}/messages`, {
-          headers: { 'Authorization': 'Bearer gestorjet_secret_key_2026' }
-        });
+        const res = await fetch(`/api/whatsapp/messages/${user.tenantId}?chatJid=${encodeURIComponent(activeChat.id)}`);
         const data = await res.json();
-        if (data.success) {
-          setMessages(data.messages);
+        if (data.success && Array.isArray(data.messages)) {
+          setMessages(prev => {
+            // Merge inteligente: só atualiza se houver mensagens novas ou mudança de status (ack)
+            if (prev.length === data.messages.length) {
+              const lastPrev = prev[prev.length - 1];
+              const lastNew  = data.messages[data.messages.length - 1];
+              if (lastPrev?.id === lastNew?.id && lastPrev?.ack === lastNew?.ack) {
+                return prev; // sem mudança — evita re-render
+              }
+            }
+            return data.messages;
+          });
         }
       } catch (e) {
         console.log("Aguardando serviço do WhatsApp...");
@@ -173,7 +238,7 @@ export default function ChatsView({ navigateTo }: { navigateTo?: (page: string) 
     };
 
     fetchMessages();
-    const interval = setInterval(fetchMessages, 3000);
+    const interval = setInterval(fetchMessages, 4000); // 4s — balanceado
     return () => clearInterval(interval);
   }, [activeChat?.id, user?.tenantId]);
 
@@ -185,7 +250,7 @@ export default function ChatsView({ navigateTo }: { navigateTo?: (page: string) 
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 16 * 1024 * 1024) {
-      alert("O arquivo excede o limite de 16MB.");
+      setErrorMsg("O arquivo excede o limite de 16MB.");
       return;
     }
 
@@ -223,13 +288,12 @@ export default function ChatsView({ navigateTo }: { navigateTo?: (page: string) 
     setMessages(prev => [...prev, optimisticMessage]);
 
     try {
-      await fetch(`http://localhost:3001/api/sessions/${user.tenantId}/chats/${encodeURIComponent(activeChat.id)}/send`, {
+      await fetch(`/api/whatsapp/messages/${user.tenantId}`, {
         method: 'POST',
         headers: { 
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer gestorjet_secret_key_2026'
+          'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ message: text, media })
+        body: JSON.stringify({ phone: activeChat.id, text, media })
       });
       setMessages(prev => prev.map(m => m.id === optimisticMessage.id ? { ...m, ack: 1 } : m));
     } catch (error) {
@@ -292,11 +356,21 @@ export default function ChatsView({ navigateTo }: { navigateTo?: (page: string) 
       {/* ─── 1. SIDEBAR DE CHATS ─── */}
       <div className={cn("flex-col w-full md:w-[300px] lg:w-[320px] bg-card border border-border/40 rounded-xl shadow-sm overflow-hidden shrink-0", activeChat ? 'hidden md:flex' : 'flex')}>
         <div className="p-4 border-b border-border/40 bg-muted/10">
-          <div className="flex items-center justify-between mb-5">
-            <h2 className="text-lg font-bold tracking-tight text-foreground flex items-center gap-2">
-              <MessageCircle className="w-5 h-5 text-blue-500" />
-              Atendimento
-            </h2>
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <h2 className="text-lg font-bold tracking-tight text-foreground flex items-center gap-2">
+                <MessageCircle className="w-5 h-5 text-blue-500" />
+                Atendimento
+              </h2>
+
+            </div>
+            <button 
+              onClick={() => setIsNewChatModalOpen(true)}
+              className="p-1.5 bg-primary/10 text-primary hover:bg-primary/20 rounded-md transition-colors"
+              title="Nova Conversa"
+            >
+              <Plus size={18} />
+            </button>
           </div>
           <div className="relative">
             <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -313,7 +387,7 @@ export default function ChatsView({ navigateTo }: { navigateTo?: (page: string) 
         <div className="flex-1 overflow-y-auto p-4 space-y-2">
           {loadingChats ? (
             <div className="flex justify-center py-10">
-              <div className="w-6 h-6 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin"></div>
+              <div className="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
             </div>
           ) : filteredChats.length === 0 ? (
             <div className="text-center text-zinc-500 text-xs py-10 font-medium">Nenhuma conversa encontrada.</div>
@@ -502,6 +576,87 @@ export default function ChatsView({ navigateTo }: { navigateTo?: (page: string) 
       </div>
 
 
+      
+      {/* ─── MODAL NOVA CONVERSA ─── */}
+      <AnimatePresence>
+        {isNewChatModalOpen && (
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-card w-full max-w-md rounded-2xl shadow-xl overflow-hidden border border-border/50"
+            >
+              <div className="p-4 border-b border-border/50 flex items-center justify-between bg-muted/30">
+                <h3 className="font-bold text-lg flex items-center gap-2">
+                  <MessageCircle size={18} className="text-primary" />
+                  Nova Conversa
+                </h3>
+                <button onClick={() => setIsNewChatModalOpen(false)} className="p-1.5 hover:bg-muted rounded-md">
+                  <X size={18} />
+                </button>
+              </div>
+              <form className="p-5 flex flex-col gap-4" onSubmit={(e) => {
+                e.preventDefault();
+                const cleanPhone = newChatPhone.replace(/\D/g, '');
+                if (cleanPhone.length < 10) {
+                  setErrorMsg("Número de telefone inválido.");
+                  return;
+                }
+                const formattedPhone = cleanPhone.startsWith('55') && cleanPhone.length >= 12 ? cleanPhone : `55${cleanPhone}`;
+                const chatId = `${formattedPhone}@s.whatsapp.net`;
+                
+                const existing = chats.find(c => c.id === chatId);
+                if (existing) {
+                  setActiveChat(existing);
+                } else {
+                  setActiveChat({
+                    id: chatId,
+                    name: newChatName || newChatPhone,
+                    unreadCount: 0,
+                    timestamp: Date.now() / 1000,
+                    lastMessage: ""
+                  });
+                }
+                setIsNewChatModalOpen(false);
+                setNewChatName("");
+                setNewChatPhone("");
+              }}>
+                <div>
+                  <label className="block text-xs font-bold text-muted-foreground uppercase mb-1">Telefone (com DDD)</label>
+                  <input
+                    type="text"
+                    required
+                    value={newChatPhone}
+                    onChange={e => setNewChatPhone(e.target.value)}
+                    placeholder="Ex: 92981234567"
+                    className="w-full bg-background border border-border/50 rounded-xl px-4 py-2 text-sm focus:border-primary outline-none transition-colors"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-muted-foreground uppercase mb-1">Nome do Cliente (Opcional)</label>
+                  <input
+                    type="text"
+                    value={newChatName}
+                    onChange={e => setNewChatName(e.target.value)}
+                    placeholder="Ex: João Silva"
+                    className="w-full bg-background border border-border/50 rounded-xl px-4 py-2 text-sm focus:border-primary outline-none transition-colors"
+                  />
+                </div>
+                {errorMsg && <p className="text-xs text-rose-500 font-medium">{errorMsg}</p>}
+                <div className="pt-2 flex justify-end gap-2">
+                  <button type="button" onClick={() => setIsNewChatModalOpen(false)} className="px-4 py-2 text-sm font-bold text-muted-foreground hover:bg-muted rounded-xl transition-colors">
+                    Cancelar
+                  </button>
+                  <button type="submit" className="px-4 py-2 text-sm font-bold bg-primary text-primary-foreground rounded-xl transition-colors shadow-sm">
+                    Iniciar Conversa
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
